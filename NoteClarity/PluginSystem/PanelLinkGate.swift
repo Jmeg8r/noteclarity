@@ -8,10 +8,12 @@ final class PanelLinkGate {
     enum Choice { case open, cancel, block }
 
     private static let maxShownURLLength = 300
+    /// The DNS limit. The prompt must show the whole host, so a longer one is refused.
+    private static let maxHostLength = 253
 
     private let ask: (URL) -> Choice
     private let open: (URL) -> Void
-    private var asking = false
+    private var pending = false
     private var blocked = false
 
     init(ask: @escaping (URL) -> Choice, open: @escaping (URL) -> Void) {
@@ -24,15 +26,21 @@ final class PanelLinkGate {
                   open: { NSWorkspace.shared.open($0) })
     }
 
-    /// Requests made while a prompt is up are dropped, so script cannot stack prompts.
+    /// Asks on the next main-queue turn, because the prompt is modal and WebKit is
+    /// still waiting for its navigation decision. Requests made while one is waiting
+    /// or on screen are dropped, so script cannot stack prompts. `isCurrent` is false
+    /// once the requesting panel is gone; its request then neither asks nor opens.
     func request(_ url: URL, isCurrent: @escaping () -> Bool) {
-        guard !blocked, !asking else { return }
-        asking = true
-        defer { asking = false }
-        switch ask(url) {
-        case .open: open(url)
-        case .cancel: break
-        case .block: blocked = true
+        guard !blocked, !pending, let host = url.host, host.count <= Self.maxHostLength else { return }
+        pending = true
+        DispatchQueue.main.async { [self] in
+            defer { pending = false }
+            guard isCurrent() else { return }
+            switch ask(url) {
+            case .open: if isCurrent() { open(url) }
+            case .cancel: break
+            case .block: blocked = true
+            }
         }
     }
 

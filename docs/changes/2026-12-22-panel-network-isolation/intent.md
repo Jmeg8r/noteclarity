@@ -39,7 +39,8 @@ Everyone running panel plugins, including the bundled Markdown Preview and Docum
 - Entitlements unchanged. Bundled panels must keep rendering.
 
 ## Out of scope
-The review's P2 and P3 findings. Panels that hold `network` keep WebRTC and WebTransport.
+The review's P2 and P3 findings. Panels that hold `network` keep WebRTC and WebTransport,
+unless the Mac's own Lockdown Mode is on.
 
 ## Success signals
 The rows in evals.md.

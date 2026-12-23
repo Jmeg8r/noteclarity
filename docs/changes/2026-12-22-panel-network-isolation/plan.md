@@ -45,3 +45,7 @@ pass after it.
   Cancel. The cost: Escape no longer dismisses this prompt.
 - `link-prompt.png` is the real alert's layers rendered off screen, so the default button's
   tint is not visible in it. The test `testReturnKeyInThePromptMeansCancel` covers the binding.
+- Codex round 1 found three gaps in the gate: requests queued before the first prompt each got
+  their own, a request outlived its panel, and the host was shown without a length limit. The
+  gate now reserves its slot at once, checks the panel before asking and before opening, and
+  refuses hosts over 253 characters.
