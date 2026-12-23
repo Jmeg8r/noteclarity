@@ -1,0 +1,179 @@
+# NoteClarity adversarial review, 2026-12-22
+
+**Reviewed commit:** forge `main` at `9c09dc0`. Line numbers below refer to that commit.
+
+**Method:** the app is 6,189 lines of Swift on `main`. I read the plugin system, the
+document, session and file code, the editor and search line by line on the July checkout
+(`a3e73f2`), then every source change between it and `main` and the three new files. I
+skimmed the SwiftUI views (main window and settings through summaries; tab bar and status
+bar not at all) and read only part of the syntax rules. I then tried to break each suspected
+weakness with a probe. A finding is listed as confirmed only if a probe reproduced it; the
+rest are marked "read only" or say what was not tested. Probes are in
+`docs/reviews/2026-12-22-probes/`; `ProbeTests.swift` goes in `NoteClarityTests/` to run, and
+its `setCursor` case is the one `main` has already fixed.
+
+**Baseline:** the project's 74 tests pass on `9c09dc0` (run in an isolated copy with its own
+bundle id, the way `Scripts/test.sh` does). The build gives 14 `ImplicitStrongCapture`
+warnings and no errors.
+
+Severity follows the Ironclad "grade by harm" definitions.
+
+## State of the project
+
+- The plugin boundary, file decoding and session recovery have had real hardening since the
+  July review. Seven problems I found in an older checkout were already fixed on `main`
+  (listed at the end).
+- **The local checkout at `/Volumes/Projects/Repositories/noteclarity` is 34 commits behind
+  `origin/main`** (it is at `a3e73f2`, July). A pull will refuse: 9 files that are untracked
+  there are tracked on `main` (`lefthook.yml`, `.gitleaks.toml`, `.coderabbit.yaml`, five
+  `Scripts/` files and others). Its `CLAUDE.md` is also the old one, so a session started
+  there gets stale project rules.
+- **The installed app predates every fix.** `/Applications/NoteClarity.app` was built
+  2026-07-20 23:09. Its binary has no `nc.plugin.grants.v2` string, so it has neither
+  identity-bound grants nor the later crash and data-loss fixes. It was running during this
+  review.
+- Carried over from the July review and still open: no `@MainActor` anywhere (main-thread
+  ownership is by convention), and `AppState.swift` is 1,029 lines.
+
+## P1
+
+### P1-01 A panel without the `network` permission can still send data out over WebRTC
+`PanelController.swift:135-136` blocks only `^https?://` and `^wss?://`. WebRTC traffic is
+not a URL load, so the rule list never sees it. `RTCPeerConnection` exists in the panel web
+view.
+
+- **Evidence:** `webview.swift` loads a page with the app's exact rule list and web view
+  settings. The page's `fetch` to an https URL fails (the rule works), and a UDP listener
+  on loopback then receives STUN packets from the page (20 bytes, magic cookie
+  `21 12 a4 42`). A control packet proved the listener worked first.
+- **Not tested:** a remote host. I only pointed it at loopback.
+- **Why it matters:** both bundled panel plugins hold exactly `editor.read` + `ui.panel`.
+  A plugin with that pair can read the document and leak it. This breaks the project
+  standard that the panel web view stays locked down, and the README's panel paragraph
+  (line 204).
+- **Fix direction:** remove `RTCPeerConnection`, `webkitRTCPeerConnection` and
+  `RTCDataChannel` with a document-start user script in all frames, and add a regression
+  test built from the probe. A content rule list cannot do this.
+
+### P1-02 Panel script can open any https URL in the default browser with no user action
+`PanelController.swift:185-188` treats `.linkActivated` as a user click and calls
+`NSWorkspace.shared.open(url)`. A scripted `element.click()` arrives with the same type.
+
+- **Evidence:** `webview.swift` calls `a.click()` from a timer. The delegate receives
+  `linkActivated` for `https://example.invalid/collect?doc=SECRET-DOCUMENT-TEXT`. The probe
+  prints the URL the app would open and does not open it.
+- **Why it matters:** the URL can carry document text, so this is a second way out for a
+  plugin without `network`, and it can open pages of the plugin's choosing.
+- **Fix direction:** ask before opening ("<plugin> wants to open <full URL>"), or allow only
+  hosts the manifest declares.
+
+## P2
+
+### P2-01 Saving through a symlink replaces the link and leaves the real file unchanged
+`AppState.swift:213` opens with `standardizedFileURL`, which does not resolve symlinks, and
+`AppState.swift:421` saves with `Data.write(options: .atomic)`.
+
+- **Evidence:** `atomic.swift`. After an atomic write to `link.txt -> real.txt`, `link.txt`
+  is a regular file with the new text and `real.txt` still has the old text. The same write
+  breaks a hard link (the other name keeps the old content) and drops extended attributes
+  such as Finder tags. Permissions survive.
+- **Not tested:** driving the save through the app's UI. The probe shows Foundation's
+  behaviour and the two lines above are the app's code path.
+- **Why it matters:** editing a symlinked dotfile silently detaches it from its target.
+  This contradicts the standard that saving never loses bytes silently.
+- **Fix direction:** resolve symlinks before writing and use
+  `FileManager.replaceItemAt`, which keeps metadata.
+
+### P2-02 A file with mixed line endings is rewritten to one style on save, with no notice
+`TextModel.swift:190` picks the majority ending and `TextModel.swift:215` applies it to
+every line.
+
+- **Evidence:** `decode-main.swift` case 2. `a\r\nb\r\nc\nd\n` saves back as all CRLF with
+  no edits made.
+- **Why it matters:** every save of such a file changes bytes the user did not touch, which
+  shows up as whole-file diffs in git.
+- **Fix direction:** detect mixed endings at open and say so (status bar plus a one-time
+  notice), or keep per-line endings.
+
+### P2-03 Replace with "in selection" on edits text outside the selection
+`Search.swift:126` (`replaceCurrent`) never adjusts `findState.scopeRange`; only Replace All
+does (line 156). Ordinary typing does not adjust it either.
+
+- **Evidence:** `ProbeTests.testProbe_replaceCurrentLeavesSelectionScope`. Text `aaaa aaaa`,
+  first word selected, find `a`, replace with nothing, Replace pressed 8 times. Expected
+  ` aaaa`; actual is a single space. Every `a` in the second word was deleted.
+- **Fix direction:** shift the scope by each replacement's length change, and on any edit
+  inside or before it.
+
+### P2-04 Plugin IDs that differ only by letter case share one storage file
+`PluginInstance.swift:39` names the file `<id>.json`. The duplicate-ID check
+(`PluginManager.swift:204`) is case-sensitive, and the default macOS volume is not.
+
+- **Evidence:** `ProbeTests.testProbe_caseVariantIDsShareStorage`. Plugin `Probe.Case`
+  read the value plugin `probe.case` stored.
+- **Why it matters:** a plugin with only `storage` can read and overwrite another plugin's
+  saved data by choosing its ID.
+- **Fix direction:** compare IDs case-insensitively in the duplicate check, or reject
+  uppercase in `isValidID`.
+
+### P2-05 Bundled plugins come back when deleted, and fixes to them never reach an existing install
+`PluginManager.swift:119` seeds only when the destination folder is missing, and line 135
+then enables it and stores a grant.
+
+- **Read only**, not exercised.
+- **Effect 1:** deleting a bundled plugin's folder brings it back at the next launch,
+  enabled and granted. There is no way to remove one for good.
+- **Effect 2:** once a folder exists, a newer app version never updates it. A security fix
+  to a bundled plugin (the Markdown preview's URL allowlist, for example) stays out of every
+  existing install.
+- **Fix direction:** record "removed by user" per bundled ID, and re-seed when the bundled
+  digest differs from the one first seeded and the installed copy is unmodified.
+
+## P3
+
+- **P3-01 Grant identity covers only `plugin.json` and `main.js`** (`PluginPolicy.swift:52`).
+  `panel.html` and anything a plugin loads with `readResource` can change without a new
+  prompt. This matches the written standard, so it is a design limit to record.
+- **P3-02 The permission prompt lists raw ids** such as `fs.write`
+  (`PluginManager.swift:324-338`), with no plain-language meaning. `fs.read` and `fs.write`
+  reach every file the user can, since the app is unsandboxed (README says so). The
+  Settings row (`SettingsView.swift:184`) shows the requested permissions as if they were
+  in effect when nothing is granted.
+- **P3-03 `ui.showDialog` takes any title** (`PluginInstance.swift:439`) and the alert does
+  not name the plugin, so a plugin can imitate an app or system prompt.
+- **P3-04 Save does not compare the file's modification date with the last known one**
+  (`AppState.swift:393-430`), and `pauseForOwnWrite` cancels a pending change notice
+  (`FileWatcher.swift:57`). An outside change within about 300 ms of a save, or on a volume
+  where the watcher gets no events, is overwritten without a prompt. Read only.
+- **P3-05 A file of NUL bytes opens as UTF-16 text with no binary warning**, and UTF-8 that
+  is cut off or has one bad byte opens as Latin-1 with no notice (`TextModel.swift:84`,
+  `:99`). Bytes still round-trip. `decode-main.swift` cases 3 and 4.
+- **P3-06 Find Next moves keyboard focus to the editor** (`EditorController.swift:143`).
+  A second Return in the Find field would then type a newline over the selected match.
+  Read only; I did not drive the UI.
+- **P3-07 Find All reports a count the text view did not select.** `NSTextView` merges
+  adjacent ranges and drops all but one empty range. Cosmetic.
+- **P3-08 Test seams are compiled into release builds** (`AppProfile.swift:7-8`).
+  `NOTECLARITY_TEST_MODE=1` turns off plugins and update checks, and without
+  `NOTECLARITY_SUPPORT_DIR` it stops the app on a precondition.
+- **P3-09 External reload reads up to 50 MB on the main thread**, and a failed reload marks
+  a clean document as changed (`AppState.swift:476-482`).
+
+## Found in the old checkout, already fixed on `main`
+
+These still apply to the installed July build. Confirmed on `a3e73f2` unless noted.
+
+| Problem | Evidence on `a3e73f2` | State on `9c09dc0` |
+|---|---|---|
+| `editor.setCursor()` with no argument crashes the app | crash reproduced in the test host | fixed; throws a JS error |
+| UTF-8 BOM file with one bad byte is damaged on save | probe showed changed bytes | fixed; bytes identical |
+| `NOTECLARITY_FRESH_SUPPORT` deleted whatever directory was named | read only | fixed; uses a child folder |
+| Test runs wrote the real defaults domain | read only | fixed; file-backed preferences |
+| Release tag not pinned to the built commit | read only | fixed; `--target` |
+| FIFOs and devices could hang or flood an open | read only | fixed; `TextFileReader` |
+| Line-start table stale between two edits in one turn | read only | fixed |
+
+## Not covered
+
+DESIGN.md conformance, accessibility, performance profiling, the gate-kit scripts under
+`Scripts/` and `bin/`, and drift between `noteclarity.d.ts` and the host API.
