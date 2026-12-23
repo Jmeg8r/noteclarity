@@ -72,3 +72,9 @@ findings; with the fixes all 111 tests in the suite pass.
   after James accepted the reopened evals. `PluginInstance.swift` keeps its one line: plugins are
   given the path of the file a document is bound to. The lines above that mention plugins
   describe the work as first planned.
+- Codex round 6 failed with 6 P2s and no P1, all in saving. Decision: change the design of the
+  write. The destination is made once before any question, and the saver opens the folder and
+  the file once and does every check and the write through those handles (see spec, "Saving").
+  Files are matched by device and inode wherever a path was compared.
+- New behaviour: a document whose path becomes a hard link to another file is asked about, and a
+  save stops if its file appears or disappears while a question is open.

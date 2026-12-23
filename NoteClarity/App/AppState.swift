@@ -240,8 +240,12 @@ final class AppState: ObservableObject {
     /// Every name of one file (path, symlink, hard link) shares one tab.
     private func openDocument(for url: URL, otherThan excluded: Document? = nil) -> Document? {
         let file = (try? FileSaver.target(of: url)) ?? url
+        // By device and inode too: a document's file may have been moved since it was read.
+        let identity = ((try? FileStamp.of(file)) ?? nil)?.identity
         return documents.first { document in
-            document.id != excluded?.id && document.file.map { FileSaver.isSameFile($0, file) } ?? false
+            guard document.id != excluded?.id else { return false }
+            if let identity, document.disk?.stamp.identity == identity { return true }
+            return document.file.map { FileSaver.isSameFile($0, file) } ?? false
         }
     }
 
@@ -395,11 +399,23 @@ final class AppState: ObservableObject {
     @discardableResult
     func save(_ document: Document) -> Bool {
         guard let url = document.url else { return saveAs(document) }
-        guard settleOutsideChange(document) else { return false }
+        // Where the file is, and whether it is there, are fixed now: a question
+        // about an outside change can stay open for as long as the user likes.
         let destination: Destination
         do {
             let file = try document.file ?? FileSaver.target(of: url)
-            destination = try Destination(file, replacing: FileStamp.of(file) == nil ? nil : document.disk)
+            let folder = try FileSaver.folder(of: file)
+            let wasThere = try FileStamp.of(file) != nil
+            guard settleOutsideChange(document) else { return false }
+            if let adopted = document.file, adopted != file {
+                // The user was just asked about that other file by name and kept this text for it.
+                destination = try Destination(adopted, replacing: document.disk)
+            } else {
+                guard try (FileStamp.of(file) != nil) == wasThere else {
+                    throw FileSaver.SaveError.changed(file.lastPathComponent)
+                }
+                destination = Destination(file, in: folder, replacing: wasThere ? document.disk : nil)
+            }
         } catch {
             showToast("Save failed: \(error.localizedDescription)")
             return false
@@ -438,15 +454,14 @@ final class AppState: ObservableObject {
         }
         // The panel's "Replace?" says nothing about changes made in this very file.
         // A draft restored while its folder was away has no file yet; its name still says which it is.
-        if destination.expected != nil,
-           let own = document.file ?? document.url.flatMap({ try? FileSaver.target(of: $0) }),
-           FileSaver.isSameFile(own, destination.file) {
-            guard settleOutsideChange(document) else { return false }
-            do { destination = try Destination(destination.file, replacing: document.disk) }
-            catch {
-                showToast("Save failed: \(error.localizedDescription)")
-                return false
-            }
+        // Nor is its own file always at its own name: it may have been moved, which its
+        // device and inode still show.
+        let own = document.file ?? document.url.flatMap({ try? FileSaver.target(of: $0) })
+        let isOwn = own.map { FileSaver.isSameFile($0, destination.file) } ?? false
+            || destination.expected?.identity == document.disk?.stamp.identity
+        if destination.expected != nil, isOwn {
+            guard settleOutsideChange(document, at: destination.file) else { return false }
+            destination = Destination(destination.file, in: destination.folder, replacing: document.disk)
         }
         guard write(document, to: destination, as: url) else { return false }
         startWatching(document)   // re-point (or first-arm) the watcher at the new path
@@ -496,14 +511,15 @@ final class AppState: ObservableObject {
 
     /// False when the save should stop: the user took the disk version, or it
     /// could not be read. Errors finding the file are left for the write to report.
-    private func settleOutsideChange(_ document: Document) -> Bool {
+    /// `place` is where the document's file is now, when that is not where it was read.
+    private func settleOutsideChange(_ document: Document, at place: URL? = nil) -> Bool {
         // Unbound when its folder was missing at restore; it may be back by now.
-        guard let file = document.file ?? document.url.flatMap({ try? FileSaver.target(of: $0) }),
+        guard let file = place ?? document.file ?? document.url.flatMap({ try? FileSaver.target(of: $0) }),
               (try? FileStamp.of(file)) ?? nil != nil else { return true }
         // Read, not just stamped: sync tools can restore a changed file's old date.
         // Read in pieces, so a file saved past the open limit can be saved again.
         if let disk = document.disk, (try? FileSaver.version(of: file)) == disk { return true }
-        switch handleExternalChange(document, .modified) {
+        switch handleExternalChange(document, .modified, at: place) {
         case .same, .kept: return true
         case .reloaded, .unresolved: return false
         }
@@ -522,10 +538,14 @@ final class AppState: ObservableObject {
         let folder: FileIdentity
 
         init(_ file: URL, replacing version: DiskVersion?) throws {
+            self.init(file, in: try FileSaver.folder(of: file), replacing: version)
+        }
+
+        init(_ file: URL, in folder: FileIdentity, replacing version: DiskVersion?) {
             self.file = file
+            self.folder = folder
             expected = version?.stamp
             digest = version?.digest
-            folder = try FileSaver.folder(of: file)
         }
     }
 
@@ -565,6 +585,7 @@ final class AppState: ObservableObject {
                                         digest: destination.digest, folder: destination.folder)
         } catch {
             switch error {
+            // The write had begun, so the file may hold neither version.
             case FileSaver.SaveError.damaged, FileSaver.SaveError.lost:
                 // This buffer may be the only good copy: protect it with a draft.
                 document.isDirty = true
@@ -619,11 +640,11 @@ final class AppState: ObservableObject {
 
     @discardableResult
     private func handleExternalChange(_ document: Document, _ kind: FileWatcher.ChangeKind,
-                                      isReloadCommand: Bool = false) -> ExternalChangeOutcome {
+                                      isReloadCommand: Bool = false, at place: URL? = nil) -> ExternalChangeOutcome {
         guard !document.isHandlingExternalChange else { return .unresolved }   // kqueue vs didBecomeActive double-fire
         document.isHandlingExternalChange = true
         defer { document.isHandlingExternalChange = false }
-        guard let url = document.file ?? document.url else { return .unresolved }
+        guard let url = place ?? document.file ?? document.url else { return .unresolved }
 
         switch kind {
         case .missing:
@@ -645,8 +666,11 @@ final class AppState: ObservableObject {
             }
             // The document's path may have become a link to some other file, which
             // the same text would not make the user's.
-            let isOtherFile = document.file != nil && document.file != snapshot.file
+            // Another program saving a new file over this one also changes the identity,
+            // and is no other file. One that arrives with other names already is.
+            let isOtherFile = document.file != nil
                 && document.disk?.stamp.identity != snapshot.disk.stamp.identity
+                && (document.file != snapshot.file || (document.disk != nil && snapshot.disk.stamp.links > 1))
             // Asked whatever the path and the bytes say: a hard link put at this
             // document's own path leads to the other tab's file just the same.
             if openDocument(for: snapshot.file, otherThan: document) != nil {

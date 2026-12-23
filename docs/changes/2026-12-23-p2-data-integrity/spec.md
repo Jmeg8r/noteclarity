@@ -32,19 +32,29 @@ R4 and R5 (plugins) moved to `2026-12-23-p2-plugin-install` after Codex round 5.
   display, and for plugins while it still leads to that file. A path that now leads to a file
   open in another tab is refused, whatever the path and the bytes say (a hard link keeps the
   path). Another file is never taken up without asking, even for an unedited document, and the
-  question names it.
+  question names it. "Another file" means a different device and inode reached through a
+  different path, or at the same path with other hard links; a new file that another program
+  saved over the old one at the same path is an ordinary outside change. Tabs are matched to
+  files by device and inode as well as by path, so a file moved since it was read is still its
+  document's own file for Save As and for opening.
 - **Saving** (`FileSaver`): if the file no longer matches the stamp, the change is reviewed like
   any outside change before anything is written, and checked again just before the write lands.
   The destination is fixed before any question, for Save As when the panel closes.
-  The destination carries what was seen there to the write: the stamp and digest of the file, for
-  an existing Save As target too, and the identity of its folder. The digest is read again in
-  pieces just before the write, so a changed file given its old date back is still noticed and
-  the open limit does not apply to saving. A new file is created inside the folder as opened at
-  the write, which must be the folder that was confirmed.
+  The destination is one value made before any question, in Save as in Save As: the folder's
+  identity, and the stamp and digest of the file seen there, or that nothing was there. A file
+  that appears or disappears while a question is open stops the save. The write opens the
+  folder and the file once each and works only through those two handles: the folder must be
+  the one captured, the file must match the stamp, and its digest is read in pieces, so a
+  changed file given its old date back is noticed and the open limit does not apply to saving.
+  From that read on the file's change time is watched, which no program can put back; just
+  before the rename the name must still lead to that file, unchanged in contents, permissions,
+  tags and access lists, and still writable. A new file is created inside the opened folder.
   Read-only files are refused. Then write a temporary file, copy
   the metadata onto it, and rename it into place. A file with more than one hard link, or whose
-  metadata cannot be copied, is rewritten in place instead; afterwards the name must still lead
-  to the file that was written, or the save fails and the text stays unsaved.
+  metadata cannot be copied, is rewritten in place instead, with the old bytes set aside in a
+  scratch file. Afterwards the name must still lead to the file that was written and reading it
+  back must give the new bytes; if that fails or cannot be checked, the save fails and the text
+  stays unsaved with a draft.
 - **Mixed endings**: a flag on the document, set on open, reload and session restore, cleared by
   a save or a menu choice, and stored with session drafts.
 - **Find scope**: the editor reports each edit synchronously, and a pure function moves the scope.
@@ -55,6 +65,8 @@ R4 and R5 (plugins) moved to `2026-12-23-p2-plugin-install` after Codex round 5.
   fails too. A power cut during the write could damage the file.
 - Between the last check and the rename there is a brief window in which another program's write
   to the same file would be lost.
+- Files are told apart by device and inode. If a document's file is deleted and the system gives
+  its inode number to a new file, that file is taken for the document's own.
 - A file larger than the open limit that was changed outside the app cannot be reviewed, so
   saving over it is refused; Save As to another name still works.
 - A draft from a version before this one does not say which file version it came from, so the app
