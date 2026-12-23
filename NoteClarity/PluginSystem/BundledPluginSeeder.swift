@@ -42,6 +42,17 @@ struct BundledPluginSeeder {
     var onProblem: (String) -> Void = { _ in }
     /// Replaceable so tests can make it fail.
     var saveRecord: (Data, URL) throws -> Void = { try $0.write(to: $1, options: .atomic) }
+    /// Remembers, outside the Plugins folder, that the record could not be
+    /// written, so the next run does not take unrecorded copies at face value.
+    struct Flag {
+        var get: () -> Bool
+        var set: (Bool) -> Void
+
+        static let preferencesKey = "nc.bundledPluginRecordFailed"
+        static let inPreferences = Flag(get: { UserDefaults.standard.bool(forKey: preferencesKey) },
+                                        set: { UserDefaults.standard.set($0, forKey: preferencesKey) })
+    }
+    var recordFailed: Flag = .inPreferences
     /// Runs between checking an installed copy and replacing it. For tests of
     /// an edit that lands in that moment.
     var beforeReplacing: (URL) -> Void = { _ in }

@@ -41,8 +41,17 @@ final class PluginInstallTests: XCTestCase {
         return directory
     }
 
+    /// Held here, not in preferences, so one test's failed record is not another's.
+    private var recordFailed = false
+
+    private func seeder(earlier: [String: Set<String>] = [:]) -> BundledPluginSeeder {
+        var seeder = BundledPluginSeeder(source: source, destination: installed, earlierReleases: earlier)
+        seeder.recordFailed = .init(get: { [unowned self] in recordFailed }, set: { [unowned self] in recordFailed = $0 })
+        return seeder
+    }
+
     private func seed(earlier: [String: Set<String>] = [:]) -> [BundledPluginSeeder.Change] {
-        let changes = BundledPluginSeeder(source: source, destination: installed, earlierReleases: earlier).run()
+        let changes = seeder(earlier: earlier).run()
         manager.applySeedChanges(changes)
         manager.scan()
         return changes
@@ -74,6 +83,18 @@ final class PluginInstallTests: XCTestCase {
         manager.scan()
         XCTAssertEqual(manager.records.count, 2)
         XCTAssertEqual(manager.records.filter { $0.validated != nil }.count, 0)
+    }
+
+    /// Codex round 5, finding 7: the ID is readable though the manifest is not.
+    func testAnIDStaysReservedWhenItsManifestDoesNotDecode() throws {
+        let broken = try plugin("example.notes", in: installed, folder: "one")
+        let manifest: [String: Any] = ["id": "Example.Notes", "name": "Notes", "version": 2,
+                                       "apiVersion": "1.0", "main": "main.js"]
+        try JSONSerialization.data(withJSONObject: manifest).write(to: broken.appendingPathComponent("plugin.json"))
+        try plugin("example.notes", in: installed, folder: "two")
+        manager.scan()
+        XCTAssertEqual(manager.records.filter { $0.validated != nil }.count, 0)
+        XCTAssertEqual(manager.records.first?.loadError?.contains("Duplicate plugin ID"), true)
     }
 
     // MARK: P2-05
@@ -185,7 +206,7 @@ final class PluginInstallTests: XCTestCase {
         try plugin(id, in: source, panel: "v1")
         _ = seed()
         try plugin(id, in: source, panel: "v2")
-        var seeder = BundledPluginSeeder(source: source, destination: installed, earlierReleases: [:])
+        var seeder = seeder()
         seeder.beforeReplacing = { try? Data("late edit".utf8).write(to: $0.appendingPathComponent("panel.html")) }
         XCTAssertEqual(seeder.run().map(\.action), [.keptModified])
         XCTAssertEqual(try panel(id), "late edit")
@@ -210,7 +231,7 @@ final class PluginInstallTests: XCTestCase {
         _ = seed()
         let approved = try XCTUnwrap(manager.grantStore.grant(for: id))
         try Data("// main v2".utf8).write(to: source.appendingPathComponent("\(id)/main.js"))
-        let changes = BundledPluginSeeder(source: source, destination: installed, earlierReleases: [:]).run()
+        let changes = seeder().run()
         let script = installed.appendingPathComponent("\(id)/main.js")
         try Data("// not what the app installed".utf8).write(to: script)
         manager.applySeedChanges(changes)
@@ -234,7 +255,7 @@ final class PluginInstallTests: XCTestCase {
         let id = uniqueID()
         try plugin(id, in: source)
         var problems: [String] = []
-        var seeder = BundledPluginSeeder(source: source, destination: installed, earlierReleases: [:])
+        var seeder = seeder()
         seeder.saveRecord = { _, _ in throw CocoaError(.fileWriteNoPermission) }
         seeder.onProblem = { problems.append($0) }
         XCTAssertEqual(seeder.run(), [])
@@ -263,7 +284,7 @@ final class PluginInstallTests: XCTestCase {
         try plugin(id, in: source, panel: "v1")
         _ = seed()
         try plugin(id, in: source, panel: "v2")
-        var seeder = BundledPluginSeeder(source: source, destination: installed, earlierReleases: [:])
+        var seeder = seeder()
         var isReplacing = false
         seeder.beforeReplacing = { _ in isReplacing = true }
         seeder.saveRecord = {
@@ -290,6 +311,43 @@ final class PluginInstallTests: XCTestCase {
         _ = seed()
         XCTAssertEqual(manager.records.first?.enabled, false)
         XCTAssertEqual(manager.grantStore.grant(for: id)?.permissions, ["storage"])
+    }
+
+    private func runWithoutBeingAbleToRecord() {
+        var failing = seeder()
+        failing.saveRecord = { _, _ in throw CocoaError(.fileWriteNoPermission) }
+        manager.applySeedChanges(failing.run())
+        manager.scan()
+    }
+
+    /// Codex round 5, finding 8: the copy was there, switched off, with nothing stored about it.
+    func testARecordFailureEnablesAndGrantsNothing() throws {
+        let id = uniqueID()
+        try plugin(id, in: source)
+        try plugin(id, in: installed)
+        runWithoutBeingAbleToRecord()
+        XCTAssertEqual(manager.records.first?.enabled, false)
+        try FileManager.default.removeItem(at: installed.appendingPathComponent(id))
+        try plugin(id, in: source, permissions: ["storage", "network"])
+        XCTAssertEqual(seed(), [])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: installed.appendingPathComponent(id).path))
+        XCTAssertNil(manager.grantStore.grant(for: id))
+        XCTAssertEqual(seed(), [], "and it stays away once the record can be written")
+    }
+
+    /// Codex round 5, finding 9: the user put an older release back after the failure.
+    func testARecordFailureOverwritesNoExistingCopy() throws {
+        let id = uniqueID()
+        let old = try plugin(id, in: root.appendingPathComponent("old"), panel: "v1")
+        let known = [id: Set([try BundledPluginSeeder.digest(of: old)])]
+        try plugin(id, in: source, panel: "v2")
+        try plugin(id, in: installed, panel: "v2")
+        runWithoutBeingAbleToRecord()
+        try plugin(id, in: installed, panel: "v1")
+        XCTAssertEqual(seed(earlier: known).map(\.action), [.keptModified])
+        XCTAssertEqual(try panel(id), "v1")
+        XCTAssertEqual(seed(earlier: known), [])
+        XCTAssertEqual(try panel(id), "v1")
     }
 
     func testEditingTheCurrentVersionIsNotReportedAsAnUpdate() throws {
