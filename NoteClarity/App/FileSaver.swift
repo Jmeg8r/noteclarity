@@ -1,9 +1,26 @@
 import CryptoKit
 import Foundation
 
+/// Which file or folder this is, whatever it is called. Inode numbers repeat
+/// across volumes, so the device is part of it.
+struct FileIdentity: Codable, Equatable {
+    let device: Int32
+    let inode: UInt64
+
+    init(device: Int32, inode: UInt64) {
+        self.device = device
+        self.inode = inode
+    }
+
+    init(_ info: stat) {
+        self.init(device: info.st_dev, inode: info.st_ino)
+    }
+}
+
 /// What a file looked like at one moment. A different stamp at the same path
 /// means it was edited, relinked, locked or swapped for another file since.
 struct FileStamp: Codable, Equatable {
+    let device: Int32
     let inode: UInt64
     let size: Int64
     let seconds: Int
@@ -11,7 +28,10 @@ struct FileStamp: Codable, Equatable {
     let mode: UInt16
     let links: UInt16
 
+    var identity: FileIdentity { FileIdentity(device: device, inode: inode) }
+
     init(_ info: stat) {
+        device = info.st_dev
         inode = info.st_ino
         size = info.st_size
         seconds = info.st_mtimespec.tv_sec
@@ -38,8 +58,16 @@ struct DiskVersion: Codable, Equatable {
     let digest: String
 
     init(stamp: FileStamp, data: Data) {
+        self.init(stamp: stamp, digest: Self.hex(SHA256.hash(data: data)))
+    }
+
+    init(stamp: FileStamp, digest: String) {
         self.stamp = stamp
-        digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        self.digest = digest
+    }
+
+    static func hex(_ digest: SHA256.Digest) -> String {
+        digest.map { String(format: "%02x", $0) }.joined()
     }
 }
 
@@ -55,6 +83,7 @@ enum FileSaver {
         case readOnly(String)
         case changed(String)
         case damaged(String, underlying: Error)
+        case lost(String)
 
         var errorDescription: String? {
             switch self {
@@ -62,6 +91,8 @@ enum FileSaver {
                 return "“\(name)” is read-only. Use Save As to keep your changes in another file."
             case .changed(let name):
                 return "“\(name)” changed on disk during the save, so it was left alone. Save again to review the change."
+            case .lost(let name):
+                return "“\(name)” was replaced or removed during the save, so your changes are not in it. Your text is still open here; save again."
             case .damaged(let name, let underlying):
                 return "“\(name)” may be damaged: \(underlying.localizedDescription) Your text is still open here; use Save As to keep it."
             }
@@ -103,35 +134,79 @@ enum FileSaver {
         return String(cString: resolved)
     }
 
+    /// The stamp and contents of the file at a resolved path, read in pieces so
+    /// its size does not matter. nil when nothing is there. A link there is an
+    /// error: the path was resolved, so it was put there since.
+    static func version(of file: URL) throws -> DiskVersion? {
+        let fd = file.path.withCString { Darwin.open($0, O_RDONLY | O_NONBLOCK | O_NOFOLLOW) }
+        guard fd >= 0 else {
+            if errno == ENOENT { return nil }
+            throw systemError()
+        }
+        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        defer { try? handle.close() }
+        var info = stat()
+        guard fstat(fd, &info) == 0 else { throw systemError() }
+        guard info.st_mode & S_IFMT == S_IFREG else { throw POSIXError(.EFTYPE) }
+        return DiskVersion(stamp: FileStamp(info), digest: try digest(of: handle))
+    }
+
+    private static let digestChunk = 1 << 20
+
+    private static func digest(of handle: FileHandle) throws -> String {
+        var hasher = SHA256()
+        while let chunk = try handle.read(upToCount: digestChunk), !chunk.isEmpty { hasher.update(data: chunk) }
+        return DiskVersion.hex(hasher.finalize())
+    }
+
+    /// The folder a resolved path sits in, so a save can tell if another folder
+    /// has taken its place.
+    static func folder(of file: URL) throws -> FileIdentity {
+        var info = stat()
+        guard stat(file.deletingLastPathComponent().path, &info) == 0 else { throw systemError() }
+        return FileIdentity(info)
+    }
+
     /// `target` must already be resolved with `target(of:)`. `expected` is the
     /// file as the caller last saw it, nil for "nothing there"; anything else on
-    /// disk stops the save. Returns the stamp of what was written.
+    /// disk stops the save. `digest` is the contents the caller saw there and is
+    /// compared just before the write, since a stamp can be put back; nil skips
+    /// that. `folder` is the folder a new file was confirmed for; nil skips that.
+    /// Returns the stamp of what was written.
     static func write(_ data: Data, to target: URL, expecting expected: FileStamp?,
+                      digest: String? = nil, folder: FileIdentity? = nil,
                       copyMetadata: (URL, URL) -> Bool = Self.copyMetadata,
                       duringInPlaceWrite: () -> Void = {}) throws -> FileStamp {
         try requireUnchanged(target, expected)
-        guard let expected else { return try create(target, with: data) }
+        guard let expected else { return try create(target, with: data, in: folder) }
         // Renaming over a read-only file would succeed, so check first.
         guard access(target.path, W_OK) == 0 else { throw SaveError.readOnly(target.lastPathComponent) }
         return expected.links > 1
-            ? try overwrite(target, with: data, expecting: expected, duringWrite: duringInPlaceWrite)
-            : try replace(target, with: data, expecting: expected, copyMetadata: copyMetadata,
+            ? try overwrite(target, with: data, expecting: expected, digest: digest, duringWrite: duringInPlaceWrite)
+            : try replace(target, with: data, expecting: expected, digest: digest, copyMetadata: copyMetadata,
                           duringInPlaceWrite: duringInPlaceWrite)
     }
 
-    private static func requireUnchanged(_ target: URL, _ expected: FileStamp?) throws {
+    private static func requireUnchanged(_ target: URL, _ expected: FileStamp?, digest: String? = nil) throws {
         guard try FileStamp.of(target) == expected else { throw SaveError.changed(target.lastPathComponent) }
+        guard expected != nil, let digest else { return }
+        guard try version(of: target)?.digest == digest else { throw SaveError.changed(target.lastPathComponent) }
     }
 
     /// Rewrites the file itself, for when renaming a new one into place would
     /// detach hard links or lose metadata. Tries to put the old bytes back on failure.
-    private static func overwrite(_ target: URL, with data: Data, expecting expected: FileStamp,
+    private static func overwrite(_ target: URL, with data: Data, expecting expected: FileStamp, digest: String?,
                                   duringWrite: () -> Void) throws -> FileStamp {
-        let original = try Data(contentsOf: target)
-        let handle = try FileHandle(forWritingTo: target)
+        let handle = try FileHandle(forUpdating: target)
         defer { try? handle.close() }
         guard try stamp(of: handle) == expected else { throw SaveError.changed(target.lastPathComponent) }
+        // Read through the handle that will be written, so this is the same file.
+        let original = try handle.readToEnd() ?? Data()
+        if let digest, DiskVersion(stamp: expected, data: original).digest != digest {
+            throw SaveError.changed(target.lastPathComponent)
+        }
         do {
+            try handle.seek(toOffset: 0)
             try handle.write(contentsOf: data)
             try handle.truncate(atOffset: UInt64(data.count))
             try handle.synchronize()
@@ -147,7 +222,13 @@ enum FileSaver {
             throw error
         }
         duringWrite()
-        return try stamp(of: handle)
+        let written = try stamp(of: handle)
+        // The bytes went to the file that was opened. If the name now leads
+        // elsewhere, or nowhere, they are not where the user will look.
+        guard written.links > 0, try FileStamp.of(target)?.identity == written.identity else {
+            throw SaveError.lost(target.lastPathComponent)
+        }
+        return written
     }
 
     private static func stamp(of handle: FileHandle) throws -> FileStamp {
@@ -160,18 +241,19 @@ enum FileSaver {
         copyfile(from.path, to.path, nil, copyfile_flags_t(COPYFILE_METADATA)) == 0
     }
 
-    private static func replace(_ target: URL, with data: Data, expecting expected: FileStamp,
+    private static func replace(_ target: URL, with data: Data, expecting expected: FileStamp, digest: String?,
                                 copyMetadata: (URL, URL) -> Bool,
                                 duringInPlaceWrite: () -> Void) throws -> FileStamp {
         try withReplacement(for: target, data) { replacement in
             let metadataVersion = try changeTime(of: target)
             guard copyMetadata(target, replacement) else {
-                return try overwrite(target, with: data, expecting: expected, duringWrite: duringInPlaceWrite)
+                return try overwrite(target, with: data, expecting: expected, digest: digest,
+                                     duringWrite: duringInPlaceWrite)
             }
             // The copied metadata includes the old modification date.
             utimes(replacement.path, nil)
             guard let written = try FileStamp.of(replacement) else { throw POSIXError(.ENOENT) }
-            try requireUnchanged(target, expected)
+            try requireUnchanged(target, expected, digest: digest)
             guard try changeTime(of: target) == metadataVersion else {
                 throw SaveError.changed(target.lastPathComponent)
             }
@@ -188,16 +270,29 @@ enum FileSaver {
         return [info.st_ctimespec.tv_sec, info.st_ctimespec.tv_nsec]
     }
 
-    private static func create(_ target: URL, with data: Data) throws -> FileStamp {
-        try withReplacement(for: target, data) { replacement in
+    /// Creates the file inside the folder as opened here, not by path, so a
+    /// folder swapped in afterwards cannot receive it.
+    private static func create(_ target: URL, with data: Data, in expected: FileIdentity?) throws -> FileStamp {
+        let name = target.lastPathComponent
+        let folder = target.deletingLastPathComponent().path.withCString {
+            Darwin.open($0, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+        }
+        // A link where the resolved folder was means it was swapped just now.
+        guard folder >= 0 else { throw errno == ELOOP ? SaveError.changed(name) : systemError() }
+        defer { close(folder) }
+        var info = stat()
+        guard fstat(folder, &info) == 0 else { throw systemError() }
+        if let expected, FileIdentity(info) != expected { throw SaveError.changed(name) }
+        return try withReplacement(for: target, data) { replacement in
             guard let written = try FileStamp.of(replacement) else { throw POSIXError(.ENOENT) }
             // Fails rather than replace a file that appeared a moment ago.
-            if renamex_np(replacement.path, target.path, UInt32(RENAME_EXCL)) == 0 { return written }
-            guard errno == ENOTSUP else {
-                throw errno == EEXIST ? SaveError.changed(target.lastPathComponent) : systemError()
+            if renameatx_np(AT_FDCWD, replacement.path, folder, name, UInt32(RENAME_EXCL)) == 0 { return written }
+            guard errno == ENOTSUP else { throw errno == EEXIST ? SaveError.changed(name) : systemError() }
+            var existing = stat()
+            guard fstatat(folder, name, &existing, AT_SYMLINK_NOFOLLOW) != 0, errno == ENOENT else {
+                throw SaveError.changed(name)
             }
-            try requireUnchanged(target, nil)
-            guard rename(replacement.path, target.path) == 0 else { throw systemError() }
+            guard renameat(AT_FDCWD, replacement.path, folder, name) == 0 else { throw systemError() }
             return written
         }
     }

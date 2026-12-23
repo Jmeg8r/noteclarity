@@ -60,3 +60,11 @@ findings; with the fixes all 111 tests in the suite pass.
 - Codex round 4 failed with 10 P2s and no P1. Decision at that point: continue, because each fix
   was small and inside the design; if round 5 blocks, the plugin work moves to its own PR.
 - Drafts now get a new file name on every backup, and a save re-reads the file it replaces.
+- Codex round 5 failed with 9 P2s and no P1: six in saving, three in plugin install. As decided
+  after round 4, the plugin work (R4, R5) moves to its own change and PR, which needs evals
+  accepted by James; this change keeps R1 to R3.
+- Four of the six saving findings had one cause: the save kept only a stamp of what it had
+  checked. The destination now carries the file's stamp and digest and its folder's identity to
+  the write (see spec, "Saving").
+- New behaviour: a document, edited or not, whose path now leads to another file is asked about
+  by name; it is no longer reloaded silently.

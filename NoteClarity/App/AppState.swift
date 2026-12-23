@@ -399,7 +399,7 @@ final class AppState: ObservableObject {
         let destination: Destination
         do {
             let file = try document.file ?? FileSaver.target(of: url)
-            destination = Destination(file: file, expected: try FileStamp.of(file) == nil ? nil : document.disk?.stamp)
+            destination = try Destination(file, replacing: FileStamp.of(file) == nil ? nil : document.disk)
         } catch {
             showToast("Save failed: \(error.localizedDescription)")
             return false
@@ -427,7 +427,7 @@ final class AppState: ObservableObject {
         var destination: Destination
         do {
             let file = try FileSaver.target(of: url)
-            destination = Destination(file: file, expected: try FileStamp.of(file))
+            destination = try Destination(file, replacing: FileSaver.version(of: file))
         } catch {
             showToast("Save failed: \(error.localizedDescription)")
             return false
@@ -437,9 +437,16 @@ final class AppState: ObservableObject {
             return false
         }
         // The panel's "Replace?" says nothing about changes made in this very file.
-        if destination.expected != nil, let own = document.file, FileSaver.isSameFile(own, destination.file) {
+        // A draft restored while its folder was away has no file yet; its name still says which it is.
+        if destination.expected != nil,
+           let own = document.file ?? document.url.flatMap({ try? FileSaver.target(of: $0) }),
+           FileSaver.isSameFile(own, destination.file) {
             guard settleOutsideChange(document) else { return false }
-            destination = Destination(file: destination.file, expected: document.disk?.stamp)
+            do { destination = try Destination(destination.file, replacing: document.disk) }
+            catch {
+                showToast("Save failed: \(error.localizedDescription)")
+                return false
+            }
         }
         guard write(document, to: destination, as: url) else { return false }
         startWatching(document)   // re-point (or first-arm) the watcher at the new path
@@ -494,8 +501,8 @@ final class AppState: ObservableObject {
         guard let file = document.file ?? document.url.flatMap({ try? FileSaver.target(of: $0) }),
               (try? FileStamp.of(file)) ?? nil != nil else { return true }
         // Read, not just stamped: sync tools can restore a changed file's old date.
-        if let disk = document.disk, let snapshot = try? TextFileReader.snapshot(file),
-           snapshot.file == file, snapshot.disk == disk { return true }
+        // Read in pieces, so a file saved past the open limit can be saved again.
+        if let disk = document.disk, (try? FileSaver.version(of: file)) == disk { return true }
         switch handleExternalChange(document, .modified) {
         case .same, .kept: return true
         case .reloaded, .unresolved: return false
@@ -508,6 +515,18 @@ final class AppState: ObservableObject {
         let file: URL
         /// nil when nothing was there.
         let expected: FileStamp?
+        /// The contents seen there. Compared again at the write, because a
+        /// changed file can be given its old date back.
+        let digest: String?
+        /// The folder the file is in, so one swapped in meanwhile gets nothing.
+        let folder: FileIdentity
+
+        init(_ file: URL, replacing version: DiskVersion?) throws {
+            self.file = file
+            expected = version?.stamp
+            digest = version?.digest
+            folder = try FileSaver.folder(of: file)
+        }
     }
 
     private func write(_ document: Document, to destination: Destination, as url: URL) -> Bool {
@@ -542,12 +561,15 @@ final class AppState: ObservableObject {
         document.fileWatcher?.pauseForOwnWrite()
         let stamp: FileStamp
         do {
-            stamp = try FileSaver.write(payload, to: destination.file, expecting: destination.expected)
+            stamp = try FileSaver.write(payload, to: destination.file, expecting: destination.expected,
+                                        digest: destination.digest, folder: destination.folder)
         } catch {
-            if case FileSaver.SaveError.damaged = error {
+            switch error {
+            case FileSaver.SaveError.damaged, FileSaver.SaveError.lost:
                 // This buffer may be the only good copy: protect it with a draft.
                 document.isDirty = true
                 scheduleSessionSave()
+            default: break
             }
             document.fileWatcher?.resumeAfterOwnWrite()
             showToast("Save failed: \(error.localizedDescription)")
@@ -624,8 +646,10 @@ final class AppState: ObservableObject {
             // The document's path may have become a link to some other file, which
             // the same text would not make the user's.
             let isOtherFile = document.file != nil && document.file != snapshot.file
-                && document.disk?.stamp.inode != snapshot.disk.stamp.inode
-            if isOtherFile, openDocument(for: snapshot.file, otherThan: document) != nil {
+                && document.disk?.stamp.identity != snapshot.disk.stamp.identity
+            // Asked whatever the path and the bytes say: a hard link put at this
+            // document's own path leads to the other tab's file just the same.
+            if openDocument(for: snapshot.file, otherThan: document) != nil {
                 document.isDirty = true
                 showToast("“\(document.displayName)” now leads to a file open in another tab. Use Save As to keep this text.")
                 scheduleSessionSave()
@@ -656,8 +680,10 @@ final class AppState: ObservableObject {
                 adopt(snapshot, for: document)
                 return .same
             }
-            let reload = (!document.isDirty && settings.autoReloadCleanDocuments)
-                || promptReload(for: document, textChanged: textChanged)
+            // Never without asking when it is another file: reloading shows it and
+            // keeping makes the next save write to it.
+            let reload = (!isOtherFile && !document.isDirty && settings.autoReloadCleanDocuments)
+                || promptReload(for: document, textChanged: textChanged, leadsTo: isOtherFile ? snapshot.file : nil)
             if reload {
                 if textChanged {
                     let controller = controller(for: document)
@@ -702,13 +728,19 @@ final class AppState: ObservableObject {
         if hasMoved { startWatching(document) }
     }
 
-    private func promptReload(for document: Document, textChanged: Bool) -> Bool {
+    /// The other file a reload question is about, while that question is open.
+    private var reloadLeadsTo: URL?
+
+    private func promptReload(for document: Document, textChanged: Bool, leadsTo other: URL?) -> Bool {
         activate(document)
+        reloadLeadsTo = other
+        defer { reloadLeadsTo = nil }
         return askReload(document, textChanged)
     }
 
     private func reloadAlert(for document: Document, textChanged: Bool) -> Bool {
-        Self.reloadAlert(for: document, textChanged: textChanged, leadsTo: nil).runModal() == .alertFirstButtonReturn
+        Self.reloadAlert(for: document, textChanged: textChanged, leadsTo: reloadLeadsTo)
+            .runModal() == .alertFirstButtonReturn
     }
 
     static func reloadAlert(for document: Document, textChanged: Bool, leadsTo other: URL?) -> NSAlert {
@@ -721,6 +753,12 @@ final class AppState: ObservableObject {
         alert.informativeText = document.isDirty
             ? "You have unsaved changes. Reloading will discard them."
             : "Reload to match the file on disk, or keep the current buffer."
+        if let other {
+            alert.messageText = "“\(document.displayName)” now leads to a different file."
+            alert.informativeText = "It now leads to \(other.path). Reload to show that file"
+                + (document.isDirty ? ", discarding your unsaved changes," : "")
+                + " or keep the current text. If you keep it, saving writes to that file."
+        }
         alert.addButton(withTitle: "Reload")
         alert.addButton(withTitle: "Keep Mine")
         return alert

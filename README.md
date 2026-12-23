@@ -85,6 +85,8 @@ recovery across later launches. Each damaged index gets a unique
 `session.json.corrupt-…` name. If it cannot be read or preserved, automatic
 session writes pause for that run and the app explains why. The editor's
 50 MB limit applies to opening, reloading and restoring on-disk files.
+Saving does not apply it: the file on disk is checked in pieces, so a document
+that grew past the limit can still be saved.
 
 ---
 
