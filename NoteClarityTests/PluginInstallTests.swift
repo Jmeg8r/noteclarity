@@ -119,6 +119,20 @@ final class PluginInstallTests: XCTestCase {
         XCTAssertEqual(manager.records.filter { $0.validated != nil }.count, 0)
     }
 
+    /// Codex round 7, finding 2: the file is there but cannot be read.
+    func testAFolderKeepsItsIDWhenItsManifestCannotBeRead() throws {
+        let id = uniqueID()
+        let locked = try plugin(id, in: installed, folder: "one").appendingPathComponent("plugin.json")
+        manager.scan()
+        XCTAssertEqual(chmod(locked.path, 0), 0)
+        defer { chmod(locked.path, 0o644) }
+        try plugin(id.uppercased(), in: installed, folder: "two")
+        manager.scan()
+        XCTAssertEqual(manager.records.filter { $0.validated != nil }.count, 0)
+        manager.scan()
+        XCTAssertEqual(manager.records.filter { $0.validated != nil }.count, 0, "and it is still remembered")
+    }
+
     // MARK: P2-05
 
     func testFirstRunInstallsAndEnables() throws {
@@ -376,6 +390,47 @@ final class PluginInstallTests: XCTestCase {
         XCTAssertEqual(try panel(id), "v1")
         _ = seed()
         XCTAssertEqual(try panel(id), "v1", "and the run after that leaves it too")
+    }
+
+    /// Codex round 7, finding 3: a folder that cannot be locked cannot be recorded either.
+    func testARunThatCannotLockTheFolderLeavesANote() throws {
+        let id = uniqueID()
+        try plugin(id, in: source)
+        try plugin(id, in: installed)
+        XCTAssertEqual(chmod(installed.path, 0o555), 0)
+        defer { chmod(installed.path, 0o755) }
+        XCTAssertEqual(seeder().run(), [])
+        XCTAssertEqual(unrecorded, [id])
+    }
+
+    /// Codex round 7, finding 5: the record is damaged and this plugin could not be checked.
+    func testADeletedPluginStaysDeletedWhenADamagedRecordIsRebuiltWithoutIt() throws {
+        let id = uniqueID()
+        let script = try plugin(id, in: source).appendingPathComponent("main.js")
+        _ = seed()
+        try FileManager.default.removeItem(at: installed.appendingPathComponent(id))
+        try Data("{".utf8).write(to: installed.appendingPathComponent(BundledPluginSeeder.recordName))
+        XCTAssertEqual(chmod(script.path, 0), 0)
+        _ = seed()
+        XCTAssertEqual(chmod(script.path, 0o644), 0)
+        XCTAssertEqual(seed(), [])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: installed.appendingPathComponent(id).path))
+    }
+
+    /// Codex round 7, finding 6: the copy was away during the run that cleared the note.
+    func testAStaleRecordStaysDistrustedWhenTheCopyWasAwayDuringRecovery() throws {
+        let id = uniqueID()
+        try plugin(id, in: source, panel: "v1")
+        _ = seed()
+        try plugin(id, in: source, panel: "v2")
+        try plugin(id, in: installed, panel: "v2")
+        runWithoutBeingAbleToRecord()
+        try FileManager.default.removeItem(at: installed.appendingPathComponent(id))
+        _ = seed()
+        XCTAssertNil(unrecorded)
+        try plugin(id, in: installed, panel: "v1")
+        _ = seed()
+        XCTAssertEqual(try panel(id), "v1")
     }
 
     /// Codex round 6, finding 5.
