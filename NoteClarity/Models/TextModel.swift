@@ -186,8 +186,7 @@ enum LineEnding: String, Codable, CaseIterable, Identifiable {
         }
     }
 
-    /// Majority vote over the raw (pre-normalization) text.
-    static func detect(in text: String, default def: LineEnding) -> LineEnding {
+    private static func counts(in text: String) -> (crlf: Int, lf: Int, cr: Int) {
         var crlf = 0, lf = 0, cr = 0
         var prevCR = false
         for scalar in text.unicodeScalars {
@@ -200,6 +199,18 @@ enum LineEnding: String, Codable, CaseIterable, Identifiable {
             }
         }
         if prevCR { cr += 1 }
+        return (crlf, lf, cr)
+    }
+
+    /// True when the raw text uses more than one style, so no single ending can reproduce it.
+    static func isMixed(in text: String) -> Bool {
+        let (crlf, lf, cr) = counts(in: text)
+        return [crlf, lf, cr].filter { $0 > 0 }.count > 1
+    }
+
+    /// Majority vote over the raw (pre-normalization) text.
+    static func detect(in text: String, default def: LineEnding) -> LineEnding {
+        let (crlf, lf, cr) = counts(in: text)
         if crlf == 0 && lf == 0 && cr == 0 { return def }
         if crlf >= lf && crlf >= cr { return .crlf }
         if lf >= cr { return .lf }
