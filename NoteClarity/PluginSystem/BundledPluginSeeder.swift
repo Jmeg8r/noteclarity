@@ -44,15 +44,20 @@ struct BundledPluginSeeder {
     var saveRecord: (Data, URL) throws -> Void = { try $0.write(to: $1, options: .atomic) }
     /// Remembers, outside the Plugins folder, that the record could not be
     /// written, so the next run does not take unrecorded copies at face value.
-    struct Flag {
-        var get: () -> Bool
-        var set: (Bool) -> Void
+    /// nil when the last run recorded everything; otherwise the bundled plugins
+    /// that had a copy in the folder while a run could not record.
+    struct FailureNote {
+        var get: () -> [String]?
+        var set: ([String]?) -> Void
 
         static let preferencesKey = "nc.bundledPluginRecordFailed"
-        static let inPreferences = Flag(get: { UserDefaults.standard.bool(forKey: preferencesKey) },
-                                        set: { UserDefaults.standard.set($0, forKey: preferencesKey) })
+        static let inPreferences = FailureNote(
+            get: { UserDefaults.standard.stringArray(forKey: preferencesKey) },
+            set: { UserDefaults.standard.set($0, forKey: preferencesKey) })
     }
-    var recordFailed: Flag = .inPreferences
+    var unrecorded: FailureNote = .inPreferences
+    /// Held for a whole run, so two copies of the app take turns.
+    static let lockName = ".bundled-plugins.lock"
     /// Runs between checking an installed copy and replacing it. For tests of
     /// an edit that lands in that moment.
     var beforeReplacing: (URL) -> Void = { _ in }
@@ -62,7 +67,7 @@ struct BundledPluginSeeder {
         let saved = readRecords()
         // After a run that could not record what it saw, a copy with no record may
         // be one the user changed or deleted since, so nothing is assumed about it.
-        let recordIsUnreliable = saved == nil || recordFailed.get()
+        let recordIsUnreliable = saved == nil || unrecorded.get() != nil
         var records = saved ?? [:]
         var changes: [Change] = []
         let items = (try? fm.contentsOfDirectory(at: source, includingPropertiesForKeys: nil)) ?? []
@@ -89,7 +94,7 @@ struct BundledPluginSeeder {
         do {
             try writeRecords(records)
             // Everything seen in this run is now on record.
-            recordFailed.set(false)
+            unrecorded.set(nil)
         } catch {
             NSLog("[NoteClarity] could not save the bundled plugin record: %@", error.localizedDescription)
             onProblem("Could not record the bundled plugins: \(error.localizedDescription)")
@@ -239,7 +244,7 @@ struct BundledPluginSeeder {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         do { try saveRecord(encoder.encode(records), recordURL) } catch {
-            recordFailed.set(true)
+            unrecorded.set(unrecorded.get() ?? [])
             throw error
         }
     }

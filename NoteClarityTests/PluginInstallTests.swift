@@ -42,11 +42,11 @@ final class PluginInstallTests: XCTestCase {
     }
 
     /// Held here, not in preferences, so one test's failed record is not another's.
-    private var recordFailed = false
+    private var unrecorded: [String]?
 
     private func seeder(earlier: [String: Set<String>] = [:]) -> BundledPluginSeeder {
         var seeder = BundledPluginSeeder(source: source, destination: installed, earlierReleases: earlier)
-        seeder.recordFailed = .init(get: { [unowned self] in recordFailed }, set: { [unowned self] in recordFailed = $0 })
+        seeder.unrecorded = .init(get: { [unowned self] in unrecorded }, set: { [unowned self] in unrecorded = $0 })
         return seeder
     }
 
@@ -95,6 +95,28 @@ final class PluginInstallTests: XCTestCase {
         manager.scan()
         XCTAssertEqual(manager.records.filter { $0.validated != nil }.count, 0)
         XCTAssertEqual(manager.records.first?.loadError?.contains("Duplicate plugin ID"), true)
+    }
+
+    /// Codex round 6, finding 1: the ID is in the file though the file is not JSON.
+    func testAnIDStaysReservedWhenItsManifestIsNotEvenJSON() throws {
+        let broken = try plugin("example.notes", in: installed, folder: "one")
+        try Data(#"{"id":"Example.Notes","name":"Notes","version":}"#.utf8)
+            .write(to: broken.appendingPathComponent("plugin.json"))
+        try plugin("example.notes", in: installed, folder: "two")
+        manager.scan()
+        XCTAssertEqual(manager.records.filter { $0.validated != nil }.count, 0)
+    }
+
+    /// Codex round 6, finding 1: nothing of the ID is left, but the folder had one.
+    func testAFolderKeepsTheIDItHadWhenItsManifestIsDestroyed() throws {
+        let id = uniqueID()
+        let broken = try plugin(id, in: installed, folder: "one")
+        manager.scan()
+        XCTAssertEqual(manager.records.filter { $0.validated != nil }.count, 1)
+        try Data("{".utf8).write(to: broken.appendingPathComponent("plugin.json"))
+        try plugin(id.uppercased(), in: installed, folder: "two")
+        manager.scan()
+        XCTAssertEqual(manager.records.filter { $0.validated != nil }.count, 0)
     }
 
     // MARK: P2-05
@@ -311,6 +333,99 @@ final class PluginInstallTests: XCTestCase {
         _ = seed()
         XCTAssertEqual(manager.records.first?.enabled, false)
         XCTAssertEqual(manager.grantStore.grant(for: id)?.permissions, ["storage"])
+    }
+
+    /// Codex round 6, finding 2.
+    func testACopyUnderAnotherFolderNameBlocksAutomaticApproval() throws {
+        let id = uniqueID()
+        try plugin(id, in: installed, folder: "backup")
+        try plugin(id, in: source, permissions: ["storage", "network"])
+        XCTAssertEqual(seed().map(\.action), [.installed])
+        XCTAssertNil(manager.grantStore.grant(for: id))
+        try FileManager.default.removeItem(at: installed.appendingPathComponent("backup"))
+        manager.scan()
+        XCTAssertEqual(manager.records.first?.enabled, false)
+        XCTAssertEqual(manager.records.first?.granted, [])
+    }
+
+    /// Codex round 6, finding 3: a later run with nothing to write must not forget the failure.
+    func testAFailedInstallIsNotForgottenByTheRunThatFailed() throws {
+        let id = uniqueID()
+        let old = try plugin(id, in: root.appendingPathComponent("old"), panel: "v1")
+        let known = [id: Set([try BundledPluginSeeder.digest(of: old)])]
+        try plugin(id, in: source, panel: "v2")
+        runWithoutBeingAbleToRecord()
+        XCTAssertNotNil(unrecorded)
+        try plugin(id, in: installed, panel: "v1")
+        XCTAssertEqual(seed(earlier: known).map(\.action), [.keptModified])
+        XCTAssertEqual(try panel(id), "v1")
+        _ = seed(earlier: known)
+        XCTAssertEqual(try panel(id), "v1", "and the run after that leaves it too")
+    }
+
+    /// Codex round 6, finding 4: the record still names the version the user went back to.
+    func testAStaleRecordDoesNotAuthoriseAnOverwriteAfterAFailure() throws {
+        let id = uniqueID()
+        try plugin(id, in: source, panel: "v1")
+        _ = seed()
+        try plugin(id, in: source, panel: "v2")
+        try plugin(id, in: installed, panel: "v2")
+        runWithoutBeingAbleToRecord()
+        try plugin(id, in: installed, panel: "v1")
+        _ = seed()
+        XCTAssertEqual(try panel(id), "v1")
+        _ = seed()
+        XCTAssertEqual(try panel(id), "v1", "and the run after that leaves it too")
+    }
+
+    /// Codex round 6, finding 5.
+    func testTheFailureNoteIsKeptInTheProfilesPreferences() throws {
+        let note = BundledPluginSeeder.FailureNote.inPreferences
+        let key = BundledPluginSeeder.FailureNote.preferencesKey
+        defer { AppProfile.defaults.removeObject(forKey: key) }
+        note.set(["one"])
+        XCTAssertEqual(AppProfile.defaults.stringArray(forKey: key), ["one"])
+        AppProfile.defaults.set(["two"], forKey: key)
+        XCTAssertEqual(note.get(), ["two"])
+        note.set(nil)
+        XCTAssertNil(AppProfile.defaults.object(forKey: key))
+    }
+
+    /// Codex round 6, finding 6.
+    func testASecondRunWaitsForTheOneInProgress() throws {
+        let id = uniqueID()
+        try plugin(id, in: source, panel: "v1")
+        _ = seed()
+        try plugin(id, in: source, panel: "v2")
+        let lock = open(installed.appendingPathComponent(BundledPluginSeeder.lockName).path, O_CREAT | O_RDWR, 0o644)
+        XCTAssertGreaterThanOrEqual(lock, 0)
+        defer { close(lock) }
+        XCTAssertEqual(flock(lock, LOCK_EX), 0)
+        let second = seeder()
+        let finished = expectation(description: "the second run finished")
+        DispatchQueue.global().async {
+            _ = second.run()
+            finished.fulfill()
+        }
+        Thread.sleep(forTimeInterval: 0.3)
+        XCTAssertEqual(try panel(id), "v1", "it must not start while the first holds the folder")
+        XCTAssertEqual(flock(lock, LOCK_UN), 0)
+        wait(for: [finished], timeout: 10)
+        XCTAssertEqual(try panel(id), "v2")
+    }
+
+    /// Codex round 6, finding 6: what was there when the update gave way is not ours.
+    func testACopyEditedDuringAnUpdateIsNoLongerCountedAsOurs() throws {
+        let id = uniqueID()
+        try plugin(id, in: source, panel: "v1")
+        _ = seed()
+        try plugin(id, in: source, panel: "v2")
+        var racing = seeder()
+        racing.beforeReplacing = { _ in try? self.plugin(id, in: self.installed, panel: "mine") }
+        XCTAssertEqual(racing.run().map(\.action), [.keptModified])
+        try plugin(id, in: installed, panel: "v1")
+        _ = seed()
+        XCTAssertEqual(try panel(id), "v1")
     }
 
     private func runWithoutBeingAbleToRecord() {
