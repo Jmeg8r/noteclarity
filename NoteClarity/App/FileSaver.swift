@@ -159,6 +159,7 @@ enum FileSaver {
     private static func replace(_ target: URL, with data: Data, expecting expected: FileStamp,
                                 copyMetadata: (URL, URL) -> Bool) throws -> FileStamp {
         try withReplacement(for: target, data) { replacement in
+            let metadataVersion = try changeTime(of: target)
             guard copyMetadata(target, replacement) else {
                 return try overwrite(target, with: data, expecting: expected)
             }
@@ -166,9 +167,20 @@ enum FileSaver {
             utimes(replacement.path, nil)
             guard let written = try FileStamp.of(replacement) else { throw POSIXError(.ENOENT) }
             try requireUnchanged(target, expected)
+            guard try changeTime(of: target) == metadataVersion else {
+                throw SaveError.changed(target.lastPathComponent)
+            }
             guard rename(replacement.path, target.path) == 0 else { throw systemError() }
             return written
         }
+    }
+
+    /// Moves on any change to a file, including tags and access lists, which a
+    /// stamp does not cover. Too eager to compare across saves: renaming moves it.
+    private static func changeTime(of file: URL) throws -> [Int] {
+        var info = stat()
+        guard lstat(file.path, &info) == 0 else { throw systemError() }
+        return [info.st_ctimespec.tv_sec, info.st_ctimespec.tv_nsec]
     }
 
     private static func create(_ target: URL, with data: Data) throws -> FileStamp {

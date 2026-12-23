@@ -48,14 +48,14 @@ final class Document: ObservableObject, Identifiable {
 
     var currentText: String { controller?.text ?? pendingText }
 
-    /// The path plugins are given: the opened name, unless it now leads to some
-    /// other file.
+    /// The path plugins are given: the opened name while it still leads to the
+    /// document's file, otherwise that file.
     var reportedPath: String? {
-        guard let url else { return nil }
-        guard let file, let current = try? FileSaver.target(of: url), !FileSaver.isSameFile(file, current) else {
-            return url.path
+        guard let file else { return url?.path }
+        guard let url, let current = try? FileSaver.target(of: url), FileSaver.isSameFile(file, current) else {
+            return file.path
         }
-        return file.path
+        return url.path
     }
 
     init(url: URL?, text: String, encoding: FileEncoding, lineEnding: LineEnding, language: Language,
@@ -238,10 +238,10 @@ final class AppState: ObservableObject {
     private let openQueue = DispatchQueue(label: "nc.file-open", qos: .userInitiated)
 
     /// Every name of one file (path, symlink, hard link) shares one tab.
-    private func openDocument(for url: URL) -> Document? {
+    private func openDocument(for url: URL, otherThan excluded: Document? = nil) -> Document? {
         let file = (try? FileSaver.target(of: url)) ?? url
         return documents.first { document in
-            document.file.map { FileSaver.isSameFile($0, file) } ?? false
+            document.id != excluded?.id && document.file.map { FileSaver.isSameFile($0, file) } ?? false
         }
     }
 
@@ -424,7 +424,7 @@ final class AppState: ObservableObject {
     /// The part after the panel, so tests can drive it.
     func saveAs(_ document: Document, to url: URL) -> Bool {
         // Captured now, before any question: this is what the panel confirmed.
-        let destination: Destination
+        var destination: Destination
         do {
             let file = try FileSaver.target(of: url)
             destination = Destination(file: file, expected: try FileStamp.of(file))
@@ -432,9 +432,14 @@ final class AppState: ObservableObject {
             showToast("Save failed: \(error.localizedDescription)")
             return false
         }
-        if let other = openDocument(for: destination.file), other.id != document.id {
+        if openDocument(for: destination.file, otherThan: document) != nil {
             showToast("“\(url.lastPathComponent)” is open in another tab. Close that tab first, or choose another name.")
             return false
+        }
+        // The panel's "Replace?" says nothing about changes made in this very file.
+        if destination.expected != nil, let own = document.file, FileSaver.isSameFile(own, destination.file) {
+            guard settleOutsideChange(document) else { return false }
+            destination = Destination(file: destination.file, expected: document.disk?.stamp)
         }
         guard write(document, to: destination, as: url) else { return false }
         startWatching(document)   // re-point (or first-arm) the watcher at the new path
@@ -487,7 +492,10 @@ final class AppState: ObservableObject {
     private func settleOutsideChange(_ document: Document) -> Bool {
         // Unbound when its folder was missing at restore; it may be back by now.
         guard let file = document.file ?? document.url.flatMap({ try? FileSaver.target(of: $0) }),
-              let now = try? FileStamp.of(file), now != document.disk?.stamp else { return true }
+              (try? FileStamp.of(file)) ?? nil != nil else { return true }
+        // Read, not just stamped: sync tools can restore a changed file's old date.
+        if let disk = document.disk, let snapshot = try? TextFileReader.snapshot(file),
+           snapshot.file == file, snapshot.disk == disk { return true }
         switch handleExternalChange(document, .modified) {
         case .same, .kept: return true
         case .reloaded, .unresolved: return false
@@ -613,11 +621,21 @@ final class AppState: ObservableObject {
                 scheduleSessionSave()
                 return .unresolved
             }
+            // The document's path may have become a link to some other file, which
+            // the same text would not make the user's.
+            let isOtherFile = document.file != nil && document.file != snapshot.file
+                && document.disk?.stamp.inode != snapshot.disk.stamp.inode
+            if isOtherFile, openDocument(for: snapshot.file, otherThan: document) != nil {
+                document.isDirty = true
+                showToast("“\(document.displayName)” now leads to a file open in another tab. Use Save As to keep this text.")
+                scheduleSessionSave()
+                return .unresolved
+            }
             // Touched, relinked or re-permissioned, but the same bytes: unsaved edits
             // are no less valid, so there is nothing to ask.
-            if !isReloadCommand, snapshot.disk.digest == document.disk?.digest {
+            if !isReloadCommand, !isOtherFile, snapshot.disk.digest == document.disk?.digest {
                 document.fileState = .onDisk
-                document.bind(to: snapshot.file, disk: snapshot.disk)
+                adopt(snapshot, for: document)
                 return .same
             }
             let decoded = FileEncoding.decode(snapshot.data)
@@ -632,10 +650,10 @@ final class AppState: ObservableObject {
             let metadataChanged = decoded.encoding != document.encoding
                 || diskEOL != document.lineEnding
                 || diskMixed != document.hasMixedLineEndings
-            guard textChanged || metadataChanged else {
+            guard textChanged || metadataChanged || isOtherFile else {
                 // The disk caught up with the buffer — no nag.
                 document.fileState = .onDisk
-                document.bind(to: snapshot.file, disk: snapshot.disk)
+                adopt(snapshot, for: document)
                 return .same
             }
             let reload = (!document.isDirty && settings.autoReloadCleanDocuments)
@@ -649,6 +667,10 @@ final class AppState: ObservableObject {
                 }
                 // Reloading means matching the on-disk file completely: text,
                 // encoding and line endings move together.
+                if document.id == activeID, findState.scopeRange != nil {
+                    // The selection was made in the replaced version.
+                    findState.scopeRange = NSRange(location: 0, length: 0)
+                }
                 document.encoding = decoded.encoding
                 document.lineEnding = diskEOL
                 document.hasMixedLineEndings = diskMixed
@@ -668,10 +690,16 @@ final class AppState: ObservableObject {
             }
             // The version that was compared, not of the file now: a change made
             // while the question was open must be noticed too.
-            document.bind(to: snapshot.file, disk: snapshot.disk)
+            adopt(snapshot, for: document)
             scheduleSessionSave()
             return reload ? .reloaded : .kept
         }
+    }
+
+    private func adopt(_ snapshot: TextFileReader.Snapshot, for document: Document) {
+        let hasMoved = document.file != snapshot.file
+        document.bind(to: snapshot.file, disk: snapshot.disk)
+        if hasMoved { startWatching(document) }
     }
 
     private func promptReload(for document: Document, textChanged: Bool) -> Bool {
@@ -962,8 +990,10 @@ final class AppState: ObservableObject {
     private var sessionPersistenceFailing = false
     private var sessionPersistenceBlocked = false
     private let draftBackups = DraftBackups(directory: AppState.draftsDirectory)
-    /// The session entry that goes with each document's draft file on disk.
+    /// The session entry that goes with each document's latest draft file.
     private var draftEntries: [UUID: SessionDoc] = [:]
+    /// Drafts the session file on disk points to.
+    private var committedDrafts: Set<String> = []
 
     func saveSession() {
         guard !sessionPersistenceBlocked else { return }
@@ -988,15 +1018,17 @@ final class AppState: ObservableObject {
                                    bookmarks: d.lineMarkers.bookmarks.isEmpty
                                        ? nil : d.lineMarkers.bookmarks.sorted())
             if d.isDirty {
-                let name = d.id.uuidString + ".txt"
-                let dest = Self.draftsDirectory.appendingPathComponent(name)
+                // A new name each time: until the index below is saved, the one on
+                // disk still describes the previous draft.
+                let name = "\(d.id.uuidString)-\(UUID().uuidString).txt"
                 do {
                     try draftBackups.write(text, named: name)
                     entry.draft = name
                     draftEntries[d.id] = entry
                 } catch {
                     failures.append("draft for \(d.displayName): \(error.localizedDescription)")
-                    if let previous = draftEntries[d.id], FileManager.default.fileExists(atPath: dest.path) {
+                    if let previous = draftEntries[d.id], let draft = previous.draft,
+                       FileManager.default.fileExists(atPath: Self.draftsDirectory.appendingPathComponent(draft).path) {
                         // This cycle's write failed; keep the previous backup, with the
                         // file, encoding and endings it was made with. The document may
                         // have moved to another file since.
@@ -1025,10 +1057,12 @@ final class AppState: ObservableObject {
         // not off which draft writes succeeded this cycle — so neither a
         // transient draft-write failure nor a failed session commit can
         // delete a backup something on disk still points to.
-        if sessionCommitted {
-            do { try draftBackups.prune(keeping: Set(docs.compactMap(\.draft))) }
-            catch { failures.append("draft cleanup: \(error.localizedDescription)") }
-        }
+        // After a failed commit only drafts from earlier failed attempts go, so
+        // retries do not pile up.
+        let current = Set(docs.compactMap(\.draft))
+        if sessionCommitted { committedDrafts = current }
+        do { try draftBackups.prune(keeping: committedDrafts.union(current)) }
+        catch { failures.append("draft cleanup: \(error.localizedDescription)") }
         if failures.isEmpty {
             sessionPersistenceFailing = false
         } else {
@@ -1061,6 +1095,7 @@ final class AppState: ObservableObject {
             return
         }
 
+        committedDrafts.formUnion(state.docs.compactMap(\.draft))
         for entry in state.docs {
             var document: Document?
             var draftText: String?

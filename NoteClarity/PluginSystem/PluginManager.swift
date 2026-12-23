@@ -150,8 +150,14 @@ final class PluginManager: ObservableObject {
             let requested = Set(manifest.permissions ?? [])
             switch change.action {
             case .installed:
-                setEnabledFlag(manifest.id, true)
-                grantStore.setGrant(PluginGrant(permissions: requested, identity: identity), for: manifest.id)
+                if enabledMap[manifest.id] == nil {
+                    setEnabledFlag(manifest.id, true)
+                    grantStore.setGrant(PluginGrant(permissions: requested, identity: identity), for: manifest.id)
+                } else if let grant = grantStore.grant(for: manifest.id), requested.isSubset(of: grant.permissions) {
+                    // It was here before: keep the user's on/off choice, and allow no
+                    // more than they had.
+                    grantStore.setGrant(PluginGrant(permissions: requested, identity: identity), for: manifest.id)
+                }
                 installed.append(manifest.name)
             case .updated(let previousIdentity):
                 // Carry the approval over only if it covered the replaced code and
@@ -225,9 +231,11 @@ final class PluginManager: ObservableObject {
         // gameable by folder naming, and the winner would silently inherit the
         // loser's stored grant. Case is ignored because the ID names the storage
         // file, and the default macOS volume treats Foo.json and foo.json as one.
-        let duplicated = Dictionary(grouping: found.filter { $0.validated != nil },
+        // A plugin that fails validation still owns its ID and stored data.
+        let duplicated = Dictionary(grouping: found.filter { PluginPathPolicy.isValidID($0.manifest.id) },
                                     by: { $0.manifest.id.lowercased() }).filter { $1.count > 1 }
-        for idx in found.indices where duplicated[found[idx].manifest.id.lowercased()] != nil {
+        for idx in found.indices
+        where found[idx].validated != nil && duplicated[found[idx].manifest.id.lowercased()] != nil {
             found[idx].validated = nil
             found[idx].enabled = false
             found[idx].loadError = "Duplicate plugin ID '\(found[idx].manifest.id)' (letter case is ignored) — not loaded. Remove the extra copy and reload."

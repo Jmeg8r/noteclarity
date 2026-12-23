@@ -57,3 +57,6 @@ findings; with the fixes all 111 tests in the suite pass.
 - Codex round 3 failed with 1 P1 and 10 P2s; a first attempt was stopped by the service without a
   verdict and is not counted. The P1: Save As fixed its destination after its questions, not before.
 - Touching a file, or changing its permissions, no longer asks anything when the bytes are the same.
+- Codex round 4 failed with 10 P2s and no P1. Decision at that point: continue, because each fix
+  was small and inside the design; if round 5 blocks, the plugin work moves to its own PR.
+- Drafts now get a new file name on every backup, and a save re-reads the file it replaces.

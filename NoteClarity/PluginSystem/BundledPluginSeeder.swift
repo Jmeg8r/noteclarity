@@ -116,11 +116,19 @@ struct BundledPluginSeeder {
             ?? (!recordIsDamaged && earlierReleases[name]?.contains(current) == true)
         if isUntouched {
             let previous = Self.identity(of: target)
-            records[name] = Record(installed: current)
-            try writeRecords(records)
-            let swapped = try withScratchCopy(of: item, beside: target) { copy, scratch in
-                beforeReplacing(target)
-                return try swap(target, for: copy, ifStill: current, scratch: scratch)
+            // Claims neither version until the outcome is known: if this pass never
+            // gets to record it, whatever is there next time is left alone.
+            records[name] = Record()
+            let swapped: Bool
+            do {
+                try writeRecords(records)
+                swapped = try withScratchCopy(of: item, beside: target) { copy, scratch in
+                    beforeReplacing(target)
+                    return try swap(target, for: copy, ifStill: current, scratch: scratch)
+                }
+            } catch {
+                records[name] = Record(installed: current)
+                throw error
             }
             records[name] = swapped ? Record(installed: bundled) : Record(installed: current, declined: bundled)
             return swapped ? .updated(previousIdentity: previous) : .keptModified

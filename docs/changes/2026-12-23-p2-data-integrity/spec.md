@@ -29,8 +29,9 @@ chatprd_review_attempts: 0
 ## Design
 - **One file per document**: a document is bound to the file its text was read from: the resolved
   path, a stamp (inode, size, time, mode, link count) taken from the open file, and a digest of
-  its bytes. Watching, reloading, saving and session drafts all use that binding. The stamp says
-  a file may have changed; only different bytes lead to a question. The opened name is for
+  its bytes. Watching, reloading, saving and session drafts all use that binding. Background
+  checks compare stamps and a save compares the bytes; only different bytes, or a path that now
+  leads to another file, lead to a question. The opened name is for
   display, and for plugins while it still leads to that file.
 - **Saving** (`FileSaver`): if the file no longer matches the stamp, the change is reviewed like
   any outside change before anything is written, and checked again just before the write lands.
@@ -57,6 +58,10 @@ chatprd_review_attempts: 0
   writing through an already open handle while the plugin is updated.
 - A draft from a version before this one does not say which file version it came from, so the app
   asks once before saving over a file that differs.
+- Background checks compare stamps, so an outside edit that keeps a file's size and date goes
+  unnoticed until the next save, which compares the bytes.
+- If the install record cannot be written, the app says so, and a bundled plugin deleted before it
+  can be written may return. It returns in its last on or off state with no new permission.
 - If the app is stopped between recording and installing a bundled plugin, that plugin counts as
   deleted; if stopped right after an update, the plugin asks for approval again.
 - The original mix of line endings is not kept after conversion.
