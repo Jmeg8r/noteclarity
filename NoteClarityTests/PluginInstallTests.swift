@@ -1,0 +1,155 @@
+import CryptoKit
+import XCTest
+@testable import NoteClarity
+
+/// Which plugin folders are installed, updated, left alone or refused.
+final class PluginInstallTests: XCTestCase {
+    private var root: URL!
+    private var source: URL!
+    private var installed: URL!
+    private var manager: PluginManager!
+    private var originalPluginsDirectory: URL!
+
+    override func setUpWithError() throws {
+        root = FileManager.default.temporaryDirectory.appendingPathComponent("nc-install-\(UUID().uuidString)")
+        source = root.appendingPathComponent("bundle")
+        installed = root.appendingPathComponent("plugins")
+        for folder in [source!, installed!] {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        }
+        manager = PluginManager()
+        originalPluginsDirectory = PluginManager.pluginsDirectory
+        PluginManager.pluginsDirectory = installed
+    }
+
+    override func tearDownWithError() throws {
+        PluginManager.pluginsDirectory = originalPluginsDirectory
+        try FileManager.default.removeItem(at: root)
+    }
+
+    @discardableResult
+    private func plugin(_ id: String, in parent: URL, folder: String? = nil, panel: String = "v1",
+                        permissions: [String] = ["storage"]) throws -> URL {
+        let directory = parent.appendingPathComponent(folder ?? id)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let manifest: [String: Any] = ["id": id, "name": id, "version": "1", "apiVersion": "1.0",
+                                       "main": "main.js", "permissions": permissions]
+        try JSONSerialization.data(withJSONObject: manifest, options: .sortedKeys)
+            .write(to: directory.appendingPathComponent("plugin.json"))
+        try Data("// main".utf8).write(to: directory.appendingPathComponent("main.js"))
+        try Data(panel.utf8).write(to: directory.appendingPathComponent("panel.html"))
+        return directory
+    }
+
+    private func seed(earlier: [String: Set<String>] = [:]) -> [BundledPluginSeeder.Change] {
+        let changes = BundledPluginSeeder(source: source, destination: installed, earlierReleases: earlier).run()
+        manager.applySeedChanges(changes)
+        manager.scan()
+        return changes
+    }
+
+    private func panel(_ id: String) throws -> String {
+        try String(contentsOf: installed.appendingPathComponent(id).appendingPathComponent("panel.html"), encoding: .utf8)
+    }
+
+    private func uniqueID() -> String { "nc.test.\(UUID().uuidString.lowercased())" }
+
+    // MARK: P2-04
+
+    func testIDsDifferingOnlyByCaseAreBothRefused() throws {
+        try plugin("probe.case", in: installed, folder: "one")
+        try plugin("Probe.Case", in: installed, folder: "two")
+        try plugin("probe.other", in: installed, folder: "three")
+        manager.scan()
+        let accepted = manager.records.filter { $0.validated != nil }.map(\.manifest.id)
+        XCTAssertEqual(accepted, ["probe.other"])
+        XCTAssertEqual(manager.records.count, 3)
+    }
+
+    // MARK: P2-05
+
+    func testFirstRunInstallsAndEnables() throws {
+        let id = uniqueID()
+        try plugin(id, in: source)
+        XCTAssertEqual(seed().map(\.action), [.installed])
+        XCTAssertEqual(manager.records.first?.enabled, true)
+        XCTAssertEqual(manager.grantStore.grant(for: id)?.permissions, ["storage"])
+    }
+
+    func testADeletedBundledPluginStaysDeleted() throws {
+        let id = uniqueID()
+        try plugin(id, in: source)
+        _ = seed()
+        try FileManager.default.removeItem(at: installed.appendingPathComponent(id))
+        XCTAssertEqual(seed(), [])
+        XCTAssertEqual(manager.records.count, 0)
+    }
+
+    func testEmptyingThePluginsFolderReinstallsEverything() throws {
+        try plugin(uniqueID(), in: source)
+        _ = seed()
+        try FileManager.default.removeItem(at: installed)
+        try FileManager.default.createDirectory(at: installed, withIntermediateDirectories: true)
+        XCTAssertEqual(seed().map(\.action), [.installed])
+    }
+
+    func testAnUnmodifiedCopyIsUpdatedAndKeepsItsDisabledState() throws {
+        let id = uniqueID()
+        try plugin(id, in: source, panel: "v1")
+        _ = seed()
+        manager.setEnabled(try XCTUnwrap(manager.records.first).id, false)
+        try plugin(id, in: source, panel: "v2")
+        XCTAssertEqual(seed().count, 1)
+        XCTAssertEqual(try panel(id), "v2")
+        XCTAssertEqual(manager.records.first?.enabled, false)
+    }
+
+    func testACopyTheUserEditedIsNeverOverwritten() throws {
+        let id = uniqueID()
+        try plugin(id, in: source, panel: "v1")
+        _ = seed()
+        try plugin(id, in: installed, panel: "mine")
+        try plugin(id, in: source, panel: "v2")
+        XCTAssertEqual(seed().map(\.action), [.keptModified])
+        XCTAssertEqual(try panel(id), "mine")
+        XCTAssertEqual(seed(), [], "the notice appears once per app version")
+    }
+
+    func testAnUntouchedCopyFromBeforeTheRecordIsUpdated() throws {
+        let id = uniqueID()
+        let old = try plugin(id, in: installed, panel: "v1")
+        try plugin(id, in: source, panel: "v2")
+        let known = [id: Set([try legacyDigest(old)])]
+        XCTAssertEqual(seed(earlier: known).count, 1)
+        XCTAssertEqual(try panel(id), "v2")
+    }
+
+    /// Computed here, not by the seeder, so a change to its digest format
+    /// (which would orphan the hard-coded release digests) fails this test.
+    private func legacyDigest(_ directory: URL) throws -> String {
+        var input = Data()
+        for name in ["main.js", "panel.html", "plugin.json"] {
+            input += Data(name.utf8) + [0]
+            input += Data(SHA256.hash(data: try Data(contentsOf: directory.appendingPathComponent(name))))
+        }
+        return SHA256.hash(data: input).map { String(format: "%02x", $0) }.joined()
+    }
+
+    func testAnUpdateAskingForMorePermissionsIsNotGrantedThem() throws {
+        let id = uniqueID()
+        try plugin(id, in: source, panel: "v1")
+        _ = seed()
+        try plugin(id, in: source, panel: "v2", permissions: ["storage", "network"])
+        _ = seed()
+        XCTAssertEqual(try panel(id), "v2")
+        XCTAssertEqual(manager.grantStore.grant(for: id)?.permissions, ["storage"])
+    }
+
+    func testTheRealBundledPluginsInstallAndPassValidation() throws {
+        let bundle = try XCTUnwrap(Bundle.main.resourceURL).appendingPathComponent("BundledPlugins")
+        let changes = BundledPluginSeeder(source: bundle, destination: installed).run()
+        XCTAssertEqual(changes.count, 3)
+        manager.scan()
+        XCTAssertEqual(manager.records.filter { $0.validated != nil }.count, 3)
+    }
+}

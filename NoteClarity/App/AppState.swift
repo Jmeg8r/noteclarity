@@ -15,6 +15,8 @@ final class Document: ObservableObject, Identifiable {
     @Published var fileState: DocumentFileState = .onDisk
     @Published var encoding: FileEncoding
     @Published var lineEnding: LineEnding
+    /// The file on disk uses more than one line ending; saving applies `lineEnding` to all of it.
+    @Published var hasMixedLineEndings = false
     @Published var language: Language
     var languageIsManual = false
     var fileWatcher: FileWatcher?
@@ -389,6 +391,10 @@ final class AppState: ObservableObject {
         default: return .cancel
         }
     }
+
+    /// Asks before a save rewrites a mixed-ending file in one style.
+    /// Replaceable so tests never open a modal.
+    var confirmMixedEndingsSave: (Document) -> Bool = { _ in true }
 
     private func write(_ document: Document, to url: URL) -> Bool {
         let serialized = document.lineEnding.serialize(document.currentText)

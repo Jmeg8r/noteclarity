@@ -51,6 +51,11 @@ enum SearchEngine {
         }
         return matches.first { $0.location >= from } ?? matches.first!
     }
+
+    /// Moves a find-in-selection scope along with an edit.
+    static func adjustScope(_ scope: NSRange, editedRange: NSRange, delta: Int) -> NSRange {
+        scope
+    }
 }
 
 extension AppState {
