@@ -1,0 +1,43 @@
+---
+change: 2026-12-23-p2-data-integrity
+status: accepted
+track: T2
+intent: ./intent.md
+linear: pending
+---
+# Plan: fix the five P2 findings
+
+## Files that change
+- New: `NoteClarity/App/FileSaver.swift`, `NoteClarity/PluginSystem/BundledPluginSeeder.swift`,
+  `NoteClarityTests/FileFidelityTests.swift`, `NoteClarityTests/PluginInstallTests.swift`
+- Changed: `AppState.swift`, `TextModel.swift`, `Search.swift`, `EditorController.swift`,
+  `StatusBarView.swift`, `PluginManager.swift`, `README.md`
+
+## Order of work
+1. James accepts evals.md.
+2. Red commit, subject starting `test(p2): red`: the tests, plus the seams they need with
+   today's behaviour.
+3. Fix commits, one for saving and line endings, one for find scope, one for plugins. README.
+4. Full suite, PR, Codex review, merge.
+5. Mark the P2s fixed in PR 26, get its Codex review, merge it.
+
+## Risks
+- Every save goes through new code. The tests cover links, hard links, metadata, and plain files
+  in all three line-ending styles.
+- The mixed-endings prompt is a new interruption, once per affected file.
+
+## Agent pattern
+none
+
+## Proof
+evals.md. Prototype, uncommitted: with today's behaviour the new tests fail for all five
+findings; with the fixes all 111 tests in the suite pass.
+
+## Options not taken
+- `FileManager.replaceItemAt` for saving, as the review suggested: a probe showed it changes
+  permissions from 640 to 600.
+- Keeping each line's own ending: needs per-line tracking through edit and undo.
+- A toast instead of a prompt for mixed endings: easy to miss, and the change is not reversible.
+- Rejecting uppercase plugin IDs: would break existing plugins that use them.
+- Storing the install record in preferences: emptying the Plugins folder would no longer
+  reinstall the bundled plugins.
