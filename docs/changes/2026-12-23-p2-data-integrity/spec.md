@@ -23,6 +23,29 @@ R4 and R5 (plugins) moved to `2026-12-23-p2-plugin-install` after Codex round 5.
 - **R3 (P2-03)** The find scope follows every edit. A replace can stop short of the selection
   but never leaves it.
 
+## What is promised, and what is not
+Narrowed by James on 2026-12-23, after seven review rounds kept finding new ways for other
+programs to interfere with a save.
+
+Promised: R1 to R3, and that a save does not write over a file whose contents, permissions or
+tags differ from what the document last read or the user last reviewed. That is checked on the
+file itself at the write: its device and inode, stamp, contents and change time. A save also
+goes to the file the document was read from, not to whatever its name leads to now, with the
+cases under "One file per document" asked about.
+
+Not promised, and not to be raised as defects of this change:
+- Folders. If another program moves, replaces or swaps a folder on the path while a question is
+  open or a save is running, the save may fail, or may land in the folder now at that path.
+  This covers questions asked before a save starts (close, quit, reload) and a destination the
+  user has just been asked about.
+- What another program does to the file between the save's last check and the end of the write,
+  including during an in-place write, its read-back, or the putting back of old bytes after a
+  failed one. The app checks what it can and treats an unconfirmed in-place write as lost.
+- Metadata is copied by path, so a file swapped in at that path in that instant can lend its
+  metadata to the saved file.
+- Other names of the same file (hard links) created or removed by another program while a
+  question is open.
+
 ## Design
 - **One file per document**: a document is bound to the file its text was read from: the resolved
   path, a stamp (device, inode, size, time, mode, link count) taken from the open file, and a digest of
@@ -43,7 +66,7 @@ R4 and R5 (plugins) moved to `2026-12-23-p2-plugin-install` after Codex round 5.
   The destination is one value made before any question, in Save as in Save As: the folder's
   identity, and the stamp and digest of the file seen there, or that nothing was there. A file
   that appears or disappears while a question is open stops the save. The write opens the
-  folder and the file once each and works only through those two handles: the folder must be
+  folder once and reaches the file through that handle (metadata is still copied by path): the folder must be
   the one captured, the file must match the stamp, and its digest is read in pieces, so a
   changed file given its old date back is noticed and the open limit does not apply to saving.
   From that read on the file's change time is watched, which no program can put back; just

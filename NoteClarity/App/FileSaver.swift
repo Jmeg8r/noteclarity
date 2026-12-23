@@ -73,8 +73,9 @@ struct DiskVersion: Codable, Equatable {
 
 /// Writes a document without disturbing what the user did not edit: a symlink
 /// stays a link, hard-linked names stay together, permissions and extended
-/// attributes (Finder tags) survive, and a file that changed since it was read
-/// is never written over.
+/// attributes (Finder tags) survive, and a file that is not the version the
+/// caller saw is left alone. What other programs do in the instant between
+/// the last check and the write is not covered.
 enum FileSaver {
     /// The system's own limit on how many links one path may pass through.
     private static let maxLinkDepth = Int(MAXSYMLINKS)
@@ -92,7 +93,7 @@ enum FileSaver {
             case .changed(let name):
                 return "“\(name)” changed on disk during the save, so it was left alone. Save again to review the change."
             case .lost(let name):
-                return "“\(name)” was replaced or removed during the save, so your changes are not in it. Your text is still open here; save again."
+                return "The save to “\(name)” could not be confirmed: the file was changed, replaced or became unreachable while it was written. Your text is still open here; save again."
             case .damaged(let name, let underlying):
                 return "“\(name)” may be damaged: \(underlying.localizedDescription) Your text is still open here; use Save As to keep it."
             }
@@ -173,9 +174,10 @@ enum FileSaver {
     /// skips that comparison. `folder` is the folder the caller saw the file in;
     /// nil skips that comparison. Returns the stamp of what was written.
     ///
-    /// The folder and the file are each opened once and every check and the
-    /// write itself go through those two handles, so nothing is looked up again
-    /// by a path that may lead somewhere else by then.
+    /// The folder is opened once, and the file is opened and renamed over
+    /// through that folder handle, so a folder swapped in at the same path
+    /// gets nothing. Two steps still go by path: copying the old file's
+    /// metadata onto the replacement, and writing the replacement itself.
     static func write(_ data: Data, to target: URL, expecting expected: FileStamp?,
                       digest: String? = nil, folder: FileIdentity? = nil,
                       copyMetadata: (URL, URL) -> Bool = Self.copyMetadata,

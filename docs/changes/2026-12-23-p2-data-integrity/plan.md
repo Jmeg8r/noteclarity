@@ -78,3 +78,8 @@ findings; with the fixes all 111 tests in the suite pass.
   Files are matched by device and inode wherever a path was compared.
 - New behaviour: a document whose path becomes a hard link to another file is asked about, and a
   save stops if its file appears or disappears while a question is open.
+- Codex round 7 failed with 6 P2s and no P1. James narrowed the scope (see spec, "What is
+  promised, and what is not"). Fixed inside it, as mistakes of the round 6 change: opening a
+  file that was moved now makes its tab follow it, and a cancelled Save As leaves the document
+  with its own file. Outside it: metadata taken by path after a folder move, timing inside an
+  in-place write and its rollback, and folders swapped during a question.

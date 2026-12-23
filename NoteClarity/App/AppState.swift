@@ -241,18 +241,28 @@ final class AppState: ObservableObject {
     private func openDocument(for url: URL, otherThan excluded: Document? = nil) -> Document? {
         let file = (try? FileSaver.target(of: url)) ?? url
         // By device and inode too: a document's file may have been moved since it was read.
-        let identity = ((try? FileStamp.of(file)) ?? nil)?.identity
-        return documents.first { document in
-            guard document.id != excluded?.id else { return false }
-            if let identity, document.disk?.stamp.identity == identity { return true }
-            return document.file.map { FileSaver.isSameFile($0, file) } ?? false
+        // The document that read this very file comes before one whose path now leads to it.
+        let others = documents.filter { $0.id != excluded?.id }
+        if let identity = ((try? FileStamp.of(file)) ?? nil)?.identity,
+           let owner = others.first(where: { $0.disk?.stamp.identity == identity }) { return owner }
+        return others.first { $0.file.map { FileSaver.isSameFile($0, file) } ?? false }
+    }
+
+    /// Shows the tab that already holds a file the user opened. If that file was
+    /// moved since, the tab follows it, so saving does not recreate the old name.
+    private func activate(_ document: Document, openedAs url: URL) {
+        if let file = try? FileSaver.target(of: url), let own = document.file, own != file,
+           !FileSaver.isSameFile(own, file) {
+            handleExternalChange(document, .modified, at: file)
+            if document.file == file { document.url = url }
         }
+        activate(document)
     }
 
     private func openOne(_ url: URL) {
         let std = url.standardizedFileURL
         if let existing = openDocument(for: std) {
-            activate(existing)
+            activate(existing, openedAs: std)
             return
         }
         // Size gate before reading a byte (P2-02).
@@ -285,7 +295,7 @@ final class AppState: ObservableObject {
     private func finishOpen(_ std: URL, _ decoded: FileEncoding.DecodedFile, _ snapshot: TextFileReader.Snapshot) {
         // A second open of the same file may have raced the background read.
         if let existing = openDocument(for: snapshot.file) {
-            activate(existing)
+            activate(existing, openedAs: std)
             return
         }
         if decoded.looksBinary {
@@ -459,11 +469,20 @@ final class AppState: ObservableObject {
         let own = document.file ?? document.url.flatMap({ try? FileSaver.target(of: $0) })
         let isOwn = own.map { FileSaver.isSameFile($0, destination.file) } ?? false
             || destination.expected?.identity == document.disk?.stamp.identity
+        // Reviewing the file where it is now binds the document to it. That only
+        // stands if the save goes through, or the user chose to reload from there.
+        let binding = (file: document.file, disk: document.disk)
         if destination.expected != nil, isOwn {
             guard settleOutsideChange(document, at: destination.file) else { return false }
             destination = Destination(destination.file, in: destination.folder, replacing: document.disk)
         }
-        guard write(document, to: destination, as: url) else { return false }
+        guard write(document, to: destination, as: url) else {
+            if document.file != binding.file {
+                document.bind(to: binding.file, disk: binding.disk)
+                startWatching(document)
+            }
+            return false
+        }
         startWatching(document)   // re-point (or first-arm) the watcher at the new path
         if !document.languageIsManual {
             let detected = Language.detect(url: url, firstLine: "")
@@ -1118,8 +1137,8 @@ final class AppState: ObservableObject {
         } catch {
             failures.append("session state: \(error.localizedDescription)")
         }
-        // Prune strays LAST, and only once the session state that stops
-        // referencing them is durably committed; keyed off dirty membership —
+        // Prune strays LAST, keeping every draft that the committed session or
+        // this attempt names; keyed off dirty membership —
         // not off which draft writes succeeded this cycle — so neither a
         // transient draft-write failure nor a failed session commit can
         // delete a backup something on disk still points to.
