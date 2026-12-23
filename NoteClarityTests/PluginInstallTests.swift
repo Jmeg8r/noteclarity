@@ -156,6 +156,44 @@ final class PluginInstallTests: XCTestCase {
         XCTAssertEqual(manager.records.count, 0)
     }
 
+    func testADamagedRecordDoesNotOverwriteARestoredOldRelease() throws {
+        let id = uniqueID()
+        let old = try plugin(id, in: root, folder: "old", panel: "v1")
+        try plugin(id, in: source, panel: "v2")
+        let known = [id: Set([try legacyDigest(old)])]
+        _ = seed(earlier: known)
+        try plugin(id, in: installed, panel: "v1")
+        try Data("not json".utf8).write(to: installed.appendingPathComponent(BundledPluginSeeder.recordName))
+        for _ in 0..<2 {
+            _ = seed(earlier: known)
+            XCTAssertEqual(try panel(id), "v1")
+        }
+    }
+
+    func testAnEditMadeDuringTheUpdateSurvives() throws {
+        let id = uniqueID()
+        try plugin(id, in: source, panel: "v1")
+        _ = seed()
+        try plugin(id, in: source, panel: "v2")
+        var seeder = BundledPluginSeeder(source: source, destination: installed, earlierReleases: [:])
+        seeder.beforeReplacing = { try? Data("late edit".utf8).write(to: $0.appendingPathComponent("panel.html")) }
+        XCTAssertEqual(seeder.run().map(\.action), [.keptModified])
+        XCTAssertEqual(try panel(id), "late edit")
+    }
+
+    func testAPluginThatCouldNotBeReadAtFirstStaysDeletedLater() throws {
+        let id = uniqueID()
+        try plugin(id, in: source, panel: "v2")
+        let copy = try plugin(id, in: installed, panel: "v1")
+        let unreadable = copy.appendingPathComponent("panel.html").path
+        XCTAssertEqual(chmod(unreadable, 0), 0)
+        XCTAssertEqual(seed(), [])
+        XCTAssertEqual(chmod(unreadable, 0o644), 0)
+        try FileManager.default.removeItem(at: copy)
+        XCTAssertEqual(seed(), [])
+        XCTAssertEqual(manager.records.count, 0)
+    }
+
     func testEditingTheCurrentVersionIsNotReportedAsAnUpdate() throws {
         let id = uniqueID()
         try plugin(id, in: source)

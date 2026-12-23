@@ -37,6 +37,9 @@ struct BundledPluginSeeder {
     var earlierReleases: [String: Set<String>] = Self.releasesBeforeRecords
     /// Without the record, a later deletion could not be told from a first run.
     var onRecordFailure: (Error) -> Void = { _ in }
+    /// Runs between checking an installed copy and replacing it. For tests of
+    /// an edit that lands in that moment.
+    var beforeReplacing: (URL) -> Void = { _ in }
 
     func run() -> [Change] {
         let fm = FileManager.default
@@ -94,6 +97,7 @@ struct BundledPluginSeeder {
             defer { try? fm.removeItem(at: scratch) }
             let replacement = scratch.appendingPathComponent(name)
             try fm.copyItem(at: item, to: replacement)
+            beforeReplacing(target)
             _ = try fm.replaceItemAt(target, withItemAt: replacement)
             record = Record(installed: bundled)
             return .updated(previousIdentity: previous)
