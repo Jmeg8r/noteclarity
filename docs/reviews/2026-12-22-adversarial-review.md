@@ -74,6 +74,13 @@ view.
 
 ## P2
 
+**P2-01 to P2-03 are fixed on `main` by PR 28 (merge `c6e2dc1`), and P2-04 and P2-05 by PR 29
+(merge `6e835ef`).**
+Both were merged without a Codex PASS, by James's decision on 2026-12-23: eight review rounds
+each still ended with open P2s, listed under "Open after PR 28 and PR 29" below. Those are
+narrower than the five findings here. Each change's `spec.md` has a section "What is promised,
+and what is not" that says which interference from other programs is out of scope.
+
 ### P2-01 Saving through a symlink replaces the link and leaves the real file unchanged
 `AppState.swift:213` opens with `standardizedFileURL`, which does not resolve symlinks, and
 `AppState.swift:421` saves with `Data.write(options: .atomic)`.
@@ -189,6 +196,40 @@ Older than PR 28 and outside it. Read by Codex, not reproduced. Line numbers are
 - **P3-14 Replace All reports success even if the text view refuses the change**
   (`Search.swift:174-178`, `EditorController.swift:131-139`). Codex found no ordinary way to
   trigger the refusal. Reported in round 5; severity mine.
+
+## Open after PR 28 and PR 29
+
+The P2s of the last Codex round on each PR (round 8, 2026-12-23), open at the merge. Read by
+Codex, not reproduced. The verbatim reviews are comments on the two PRs.
+
+Saving (PR 28, `docs/changes/2026-12-23-p2-data-integrity`):
+
+- **P2-08 A failed Save As can switch off the mixed-endings question.** Reviewing the document's
+  own moved file sets the mixed flag from that file; when the save then fails, the binding is
+  put back but the flag is not, so a later Save can convert without asking
+  (`AppState.swift`, `saveAs`).
+- **P2-09 Opening a moved file can show a tab that still saves to the old name.** When the move
+  collides with another open tab, or the file is over the open limit, the tab is shown without
+  following the file, and saving recreates the old name (`AppState.swift`, `activate(_:openedAs:)`).
+- **P2-10 A file renamed away during the close or quit question is recreated.** Choosing Save
+  writes a new file at the old name; the renamed file keeps the old contents.
+- **P2-11 Restoring a session re-reads an unedited document by its name.** If the name is a link
+  that was redirected, the tab silently becomes the other file (`AppState.swift`, session restore).
+- **P2-12 A tag or access-list change made while a save question is open is not noticed.** The
+  spec says such a file is not written over; the check starts only when the write begins.
+
+Plugins (PR 29, `docs/changes/2026-12-23-p2-plugin-install`):
+
+- **P2-13 A Plugins folder that cannot be searched leaves an empty failure note**, so a bundled
+  plugin deleted afterwards can return enabled (`BundledPluginSeeder.swift`, lock failure).
+- **P2-14 A plugin folder that cannot be searched loses its remembered ID**, so a case variant
+  can load and reach its stored data (`PluginManager.swift`, `scan`).
+- **P2-15 A manifest that is valid JSON with a number too large to read reserves no ID**
+  (`PluginManager.swift`, `readID`).
+- **P2-16 Reinstalling a bundled plugin moves an edited copy's approval to the bundled code**
+  when the permissions are the same (`PluginManager.swift`, `applySeedChanges`).
+- **P2-17 The README's way to get the original plugins back can lose an edited copy** if a
+  failure note is still standing without the "could not record" message having been shown.
 
 ## Found in the old checkout, already fixed on `main`
 
