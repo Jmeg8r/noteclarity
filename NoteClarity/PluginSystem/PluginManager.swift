@@ -97,9 +97,9 @@ final class PluginManager: ObservableObject {
         contributionsDidChange()
     }
 
-    /// Copies bundled plugin folders into the user's Plugins directory on first
-    /// run. Bundled trust derives from the signed app resources we copy from:
-    /// each seeded copy is validated, digested, and granted its manifest
+    /// Installs and updates the bundled plugins (see `BundledPluginSeeder`).
+    /// Bundled trust derives from the signed app resources we copy from:
+    /// each installed copy is validated, digested, and granted its manifest
     /// permissions bound to that digest. Anything installed by hand still goes
     /// through the explicit permission prompt on first enable.
     private func seedBundledPlugins() {
@@ -120,7 +120,7 @@ final class PluginManager: ObservableObject {
 
     /// Internal so tests can drive it with a seeder pointed at scratch folders.
     func applySeedChanges(_ changes: [BundledPluginSeeder.Change]) {
-        var seeded: [String] = []
+        var installed: [String] = [], updated: [String] = [], kept: [String] = []
         for change in changes {
             guard case .success(let manifest) = Self.readManifest(in: change.directory),
                   case .success(let validated) = PluginManifestValidator.validate(manifest, directory: change.directory),
@@ -130,16 +130,30 @@ final class PluginManager: ObservableObject {
                       change.directory.lastPathComponent)
                 continue
             }
-            setEnabledFlag(manifest.id, true)
-            grantStore.setGrant(PluginGrant(permissions: Set(manifest.permissions ?? []),
-                                            identity: identity),
-                                for: manifest.id)
-            seeded.append(manifest.name)
+            let requested = Set(manifest.permissions ?? [])
+            switch change.action {
+            case .installed:
+                setEnabledFlag(manifest.id, true)
+                grantStore.setGrant(PluginGrant(permissions: requested, identity: identity), for: manifest.id)
+                installed.append(manifest.name)
+            case .updated(let previousIdentity):
+                // Carry the approval over only if it covered the replaced code and
+                // the update asks for nothing new; otherwise the load gate asks again.
+                if let grant = grantStore.grant(for: manifest.id), grant.identity == previousIdentity,
+                   requested.isSubset(of: grant.permissions) {
+                    grantStore.setGrant(PluginGrant(permissions: requested, identity: identity), for: manifest.id)
+                }
+                updated.append(manifest.name)
+            case .keptModified:
+                kept.append(manifest.name)
+            }
         }
-        if !seeded.isEmpty {
-            let names = seeded.joined(separator: ", ")
+        for (names, message) in [(installed, "Installed bundled plugins: "),
+                                 (updated, "Updated bundled plugins: "),
+                                 (kept, "Newer bundled version available, your edited copy was kept: ")]
+        where !names.isEmpty {
             DispatchQueue.main.async { [weak self] in
-                self?.host?.pluginToast("Installed bundled plugins: \(names)")
+                self?.host?.pluginToast(message + names.joined(separator: ", "))
             }
         }
     }
@@ -192,13 +206,14 @@ final class PluginManager: ObservableObject {
 
         // Duplicate IDs are rejected wholesale (P1-03): a "first wins" rule is
         // gameable by folder naming, and the winner would silently inherit the
-        // loser's stored grant.
+        // loser's stored grant. Case is ignored because the ID names the storage
+        // file, and the default macOS volume treats Foo.json and foo.json as one.
         let duplicated = Dictionary(grouping: found.filter { $0.validated != nil },
-                                    by: { $0.manifest.id }).filter { $1.count > 1 }
-        for idx in found.indices where duplicated[found[idx].manifest.id] != nil {
+                                    by: { $0.manifest.id.lowercased() }).filter { $1.count > 1 }
+        for idx in found.indices where duplicated[found[idx].manifest.id.lowercased()] != nil {
             found[idx].validated = nil
             found[idx].enabled = false
-            found[idx].loadError = "Duplicate plugin ID '\(found[idx].manifest.id)' — not loaded. Remove the extra copy and reload."
+            found[idx].loadError = "Duplicate plugin ID '\(found[idx].manifest.id)' (letter case is ignored) — not loaded. Remove the extra copy and reload."
         }
 
         records = found.sorted { $0.manifest.name.localizedCaseInsensitiveCompare($1.manifest.name) == .orderedAscending }

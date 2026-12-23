@@ -6,7 +6,7 @@ author: james
 accepted_by: claude
 linear: pending
 source: conversation
-build: pending
+build: done
 chatprd_review_status: not-run:repo not in chatprd-repos.json
 chatprd_review_attempts: 0
 risk: high
