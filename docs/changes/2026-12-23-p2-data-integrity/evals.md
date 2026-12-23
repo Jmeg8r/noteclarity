@@ -1,7 +1,7 @@
 ---
 change: 2026-12-23-p2-data-integrity
-status: draft
-accepted_by:
+status: accepted
+accepted_by: james
 risk: high
 note: accepted by James before any code commit, with rows for R1-R5. Reopened after Codex round 5 to move R4 and R5 (plugins) to the change 2026-12-23-p2-plugin-install. Rows map to spec R1-R3; E3 went with the plugin work; E1 finds the red commit by its subject (4442ac8)
 ---
