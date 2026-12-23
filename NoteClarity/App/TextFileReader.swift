@@ -6,9 +6,22 @@ import Darwin
 enum TextFileReader {
     static let sizeLimit = 50_000_000
 
+    /// The bytes together with exactly which file they came from.
+    struct Snapshot {
+        let data: Data
+        let file: URL
+        let stamp: FileStamp
+    }
+
     static func read(_ url: URL, limit: Int = sizeLimit) throws -> Data {
+        try snapshot(url, limit: limit).data
+    }
+
+    static func snapshot(_ url: URL, limit: Int = sizeLimit) throws -> Snapshot {
         precondition(limit >= 0 && limit < Int.max)
-        let fd = url.path.withCString { Darwin.open($0, O_RDONLY | O_NONBLOCK) }
+        let file = try FileSaver.target(of: url)
+        // Already resolved, so a link here means it was swapped just now.
+        let fd = file.path.withCString { Darwin.open($0, O_RDONLY | O_NONBLOCK | O_NOFOLLOW) }
         guard fd >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
         let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
         defer { try? handle.close() }
@@ -24,7 +37,8 @@ enum TextFileReader {
             guard chunk.count <= limit - result.count else { throw tooLarge(limit) }
             result.append(chunk)
         }
-        return result
+        // `info` predates the read, so a write during it shows up as a change later.
+        return Snapshot(data: result, file: file, stamp: FileStamp(info))
     }
 
     private static func tooLarge(_ limit: Int) -> Error {

@@ -35,8 +35,8 @@ struct BundledPluginSeeder {
     let destination: URL
     /// Digests of copies installed before this record existed.
     var earlierReleases: [String: Set<String>] = Self.releasesBeforeRecords
-    /// Without the record, a later deletion could not be told from a first run.
-    var onRecordFailure: (Error) -> Void = { _ in }
+    /// Receives a sentence for the user about each thing that went wrong.
+    var onProblem: (String) -> Void = { _ in }
     /// Runs between checking an installed copy and replacing it. For tests of
     /// an edit that lands in that moment.
     var beforeReplacing: (URL) -> Void = { _ in }
@@ -57,7 +57,13 @@ struct BundledPluginSeeder {
                     changes.append(Change(directory: destination.appendingPathComponent(name), action: action))
                 }
             } catch {
+                // A copy that cannot be checked still exists, so deleting it later
+                // must not look like a first run.
+                if records[name] == nil, fm.fileExists(atPath: destination.appendingPathComponent(name).path) {
+                    records[name] = Record()
+                }
                 NSLog("[NoteClarity] plugin seed failed for %@: %@", name, error.localizedDescription)
+                onProblem("Could not check the bundled plugin \(name): \(error.localizedDescription)")
             }
         }
         if records != saved { writeRecords(records) }
@@ -76,7 +82,7 @@ struct BundledPluginSeeder {
                 record = Record()
                 return nil
             }
-            try fm.copyItem(at: item, to: target)
+            try withScratchCopy(of: item, beside: target) { copy, _ in try fm.moveItem(at: copy, to: target) }
             record = Record(installed: bundled)
             return .installed
         }
@@ -89,22 +95,54 @@ struct BundledPluginSeeder {
         // Once a record exists it alone says which copy is ours: a user may have
         // put an older release back on purpose.
         let isUntouched = record.map { $0.installed == current }
-            ?? (earlierReleases[name]?.contains(current) == true)
+            ?? (!recordIsDamaged && earlierReleases[name]?.contains(current) == true)
         if isUntouched {
             let previous = Self.identity(of: target)
-            let scratch = try fm.url(for: .itemReplacementDirectory, in: .userDomainMask,
-                                     appropriateFor: target, create: true)
-            defer { try? fm.removeItem(at: scratch) }
-            let replacement = scratch.appendingPathComponent(name)
-            try fm.copyItem(at: item, to: replacement)
-            beforeReplacing(target)
-            _ = try fm.replaceItemAt(target, withItemAt: replacement)
-            record = Record(installed: bundled)
-            return .updated(previousIdentity: previous)
+            let swapped = try withScratchCopy(of: item, beside: target) { copy, scratch in
+                beforeReplacing(target)
+                return try swap(target, for: copy, ifStill: current, scratch: scratch)
+            }
+            record = swapped ? Record(installed: bundled) : Record(installed: current, declined: bundled)
+            return swapped ? .updated(previousIdentity: previous) : .keptModified
         }
         guard record?.installed != bundled, record?.declined != bundled else { return nil }
         record = Record(installed: record?.installed, declined: bundled)
         return .keptModified
+    }
+
+    private func withScratchCopy<T>(of item: URL, beside target: URL,
+                                    _ body: (_ copy: URL, _ scratch: URL) throws -> T) throws -> T {
+        let fm = FileManager.default
+        let scratch = try fm.url(for: .itemReplacementDirectory, in: .userDomainMask,
+                                 appropriateFor: target, create: true)
+        // `swap` leaves the user's copy here only if it could not be put back.
+        defer { if !fm.fileExists(atPath: Self.previousCopy(in: scratch).path) { try? fm.removeItem(at: scratch) } }
+        let copy = scratch.appendingPathComponent(target.lastPathComponent)
+        try fm.copyItem(at: item, to: copy)
+        return try body(copy, scratch)
+    }
+
+    private static func previousCopy(in scratch: URL) -> URL { scratch.appendingPathComponent("previous") }
+
+    /// Moves the installed copy aside before checking it, so an edit saved after
+    /// the first check is seen here and put back. False if that happened.
+    private func swap(_ target: URL, for copy: URL, ifStill digest: String, scratch: URL) throws -> Bool {
+        let fm = FileManager.default
+        let previous = Self.previousCopy(in: scratch)
+        try fm.moveItem(at: target, to: previous)
+        do {
+            guard try Self.digest(of: previous) == digest else {
+                try fm.moveItem(at: previous, to: target)
+                return false
+            }
+            try fm.moveItem(at: copy, to: target)
+        } catch {
+            do { if fm.fileExists(atPath: previous.path) { try fm.moveItem(at: previous, to: target) } }
+            catch { onProblem("Could not put back your copy of \(target.lastPathComponent). It is in \(previous.path)") }
+            throw error
+        }
+        try fm.removeItem(at: previous)
+        return true
     }
 
     /// nil just means the caller has no grant to carry over and asks the user again.
@@ -154,7 +192,7 @@ struct BundledPluginSeeder {
             try encoder.encode(records).write(to: recordURL, options: .atomic)
         } catch {
             NSLog("[NoteClarity] could not save the bundled plugin record: %@", error.localizedDescription)
-            onRecordFailure(error)
+            onProblem("Could not record installed plugins, so a deleted one may return: \(error.localizedDescription)")
         }
     }
 

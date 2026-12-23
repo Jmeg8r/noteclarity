@@ -84,6 +84,8 @@ extension AppState {
         do {
             let regex = try SearchEngine.regex(for: findState.query, options: findState.options)
             let scope = searchScope(in: c)
+            // Nothing is left of the selection, so not even an empty match counts.
+            if findState.options.inSelection && scope.length == 0 { return (regex, [], scope) }
             let matches = regex.matches(in: c.text, options: [], range: scope)
                 .filter { $0.range.length > 0 || findState.options.useRegex }
             return (regex, matches, scope)

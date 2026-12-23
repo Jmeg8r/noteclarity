@@ -276,7 +276,7 @@ final class FileFidelityTests: XCTestCase {
         let url = try file("tagged.txt", "old")
         XCTAssertEqual(setxattr(url.path, "com.example.tag", "v", 1, 0, 0), 0)
         var attempts = 0
-        try FileSaver.write(Data("new".utf8), to: url, copyMetadata: { _, _ in attempts += 1; return false })
+        _ = try FileSaver.write(Data("new".utf8), to: url, expecting: FileStamp.of(url), copyMetadata: { _, _ in attempts += 1; return false })
         XCTAssertEqual(attempts, 1)
         XCTAssertEqual(try bytes(url), "new")
         XCTAssertEqual(tag(url), "v")
@@ -334,7 +334,7 @@ final class FileFidelityTests: XCTestCase {
         app.requestClose(document)
         try whileClosed(url)
         app.restoreSession()
-        return try XCTUnwrap(app.documents.last { $0.url?.lastPathComponent == name })
+        return try XCTUnwrap(app.documents.last { $0.url?.path.hasSuffix(name) == true })
     }
 
     func testARestoredDraftOfAMixedFileStillAsks() throws {
@@ -356,6 +356,18 @@ final class FileFidelityTests: XCTestCase {
         XCTAssertFalse(app.save(document))
         XCTAssertEqual(asked, 1)
         XCTAssertEqual(try bytes(try XCTUnwrap(document.url)), theirs)
+    }
+
+    func testADraftWhoseFolderComesBackCanStillBeSaved() throws {
+        let away = folder.appendingPathComponent("away"), home = folder.appendingPathComponent("home")
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        let document = try restoredDraft(named: "home/note.txt", content: "a\n", legacy: true) { _ in
+            try FileManager.default.moveItem(at: home, to: away)
+        }
+        try FileManager.default.moveItem(at: away, to: home)
+        app.askReload = { _, _ in false }
+        XCTAssertTrue(app.save(document))
+        XCTAssertEqual(try bytes(home.appendingPathComponent("note.txt")), "a\nb\nc\nd\nedited\n")
     }
 
     /// Older versions could store one file under two names.

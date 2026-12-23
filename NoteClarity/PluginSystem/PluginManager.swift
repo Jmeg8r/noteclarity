@@ -116,10 +116,8 @@ final class PluginManager: ObservableObject {
             try? FileManager.default.copyItem(at: contract, to: copy)
         }
         var seeder = BundledPluginSeeder(source: resourceRoot, destination: Self.pluginsDirectory)
-        seeder.onRecordFailure = { [weak self] error in
-            DispatchQueue.main.async {
-                self?.host?.pluginToast("Could not record installed plugins, so a deleted one may return: \(error.localizedDescription)")
-            }
+        seeder.onProblem = { [weak self] message in
+            DispatchQueue.main.async { self?.host?.pluginToast(message) }
         }
         applySeedChanges(seeder.run())
     }

@@ -1,25 +1,55 @@
 import Foundation
 
+/// What a file looked like at one moment. A different stamp at the same path
+/// means it was edited or swapped for another file since.
+struct FileStamp: Codable, Equatable {
+    let inode: UInt64
+    let size: Int64
+    let seconds: Int
+    let nanoseconds: Int
+
+    init(_ info: stat) {
+        inode = info.st_ino
+        size = info.st_size
+        seconds = info.st_mtimespec.tv_sec
+        nanoseconds = info.st_mtimespec.tv_nsec
+    }
+
+    /// nil only when nothing is there; throws when that cannot be established.
+    static func of(_ url: URL) throws -> FileStamp? {
+        var info = stat()
+        if stat(url.path, &info) == 0 { return FileStamp(info) }
+        guard errno == ENOENT else { throw FileSaver.systemError() }
+        return nil
+    }
+}
+
 /// Writes a document without disturbing what the user did not edit: a symlink
-/// stays a link, hard-linked names stay together, and permissions and extended
-/// attributes (Finder tags) survive.
+/// stays a link, hard-linked names stay together, permissions and extended
+/// attributes (Finder tags) survive, and a file that changed since it was read
+/// is never written over.
 enum FileSaver {
     /// The system's own limit on how many links one path may pass through.
     private static let maxLinkDepth = Int(MAXSYMLINKS)
 
     enum SaveError: LocalizedError {
         case readOnly(String)
+        case changed(String)
         case damaged(String, underlying: Error)
 
         var errorDescription: String? {
             switch self {
             case .readOnly(let name):
                 return "“\(name)” is read-only. Use Save As to keep your changes in another file."
+            case .changed(let name):
+                return "“\(name)” changed on disk during the save, so it was left alone. Save again to review the change."
             case .damaged(let name, let underlying):
                 return "“\(name)” may be damaged: \(underlying.localizedDescription) Your text is still open here; use Save As to keep it."
             }
         }
     }
+
+    static func systemError() -> Error { POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
 
     /// The file a path really names, resolved by the system so that `..` after
     /// a linked folder means what it means on disk. A link whose target does
@@ -54,28 +84,33 @@ enum FileSaver {
         return String(cString: resolved)
     }
 
-    /// `target` must already be resolved with `target(of:)`.
-    static func write(_ data: Data, to target: URL,
-                      copyMetadata: (URL, URL) -> Bool = Self.copyMetadata) throws {
-        guard let attributes = try? FileManager.default.attributesOfItem(atPath: target.path) else {
-            try data.write(to: target, options: .atomic)
-            return
-        }
+    /// `target` must already be resolved with `target(of:)`. `expected` is the
+    /// file as the caller last saw it, nil for "nothing there"; anything else on
+    /// disk stops the save. Returns the stamp of what was written.
+    static func write(_ data: Data, to target: URL, expecting expected: FileStamp?,
+                      copyMetadata: (URL, URL) -> Bool = Self.copyMetadata) throws -> FileStamp {
+        try requireUnchanged(target, expected)
+        guard let expected else { return try create(target, with: data) }
         // Renaming over a read-only file would succeed, so check first.
         guard access(target.path, W_OK) == 0 else { throw SaveError.readOnly(target.lastPathComponent) }
-        if (attributes[.referenceCount] as? Int ?? 1) > 1 {
-            try overwrite(target, with: data)
-        } else {
-            try replace(target, with: data, copyMetadata: copyMetadata)
-        }
+        var info = stat()
+        guard stat(target.path, &info) == 0 else { throw systemError() }
+        return info.st_nlink > 1
+            ? try overwrite(target, with: data, expecting: expected)
+            : try replace(target, with: data, expecting: expected, copyMetadata: copyMetadata)
+    }
+
+    private static func requireUnchanged(_ target: URL, _ expected: FileStamp?) throws {
+        guard try FileStamp.of(target) == expected else { throw SaveError.changed(target.lastPathComponent) }
     }
 
     /// Rewrites the file itself, for when renaming a new one into place would
     /// detach hard links or lose metadata. Tries to put the old bytes back on failure.
-    private static func overwrite(_ target: URL, with data: Data) throws {
+    private static func overwrite(_ target: URL, with data: Data, expecting expected: FileStamp) throws -> FileStamp {
         let original = try Data(contentsOf: target)
         let handle = try FileHandle(forWritingTo: target)
         defer { try? handle.close() }
+        guard try stamp(of: handle) == expected else { throw SaveError.changed(target.lastPathComponent) }
         do {
             try handle.write(contentsOf: data)
             try handle.truncate(atOffset: UInt64(data.count))
@@ -91,27 +126,57 @@ enum FileSaver {
             }
             throw error
         }
+        return try stamp(of: handle)
+    }
+
+    private static func stamp(of handle: FileHandle) throws -> FileStamp {
+        var info = stat()
+        guard fstat(handle.fileDescriptor, &info) == 0 else { throw systemError() }
+        return FileStamp(info)
     }
 
     static func copyMetadata(from: URL, to: URL) -> Bool {
         copyfile(from.path, to.path, nil, copyfile_flags_t(COPYFILE_METADATA)) == 0
     }
 
-    private static func replace(_ target: URL, with data: Data, copyMetadata: (URL, URL) -> Bool) throws {
+    private static func replace(_ target: URL, with data: Data, expecting expected: FileStamp,
+                                copyMetadata: (URL, URL) -> Bool) throws -> FileStamp {
+        try withReplacement(for: target, data) { replacement in
+            guard copyMetadata(target, replacement) else {
+                return try overwrite(target, with: data, expecting: expected)
+            }
+            // The copied metadata includes the old modification date.
+            utimes(replacement.path, nil)
+            guard let written = try FileStamp.of(replacement) else { throw POSIXError(.ENOENT) }
+            try requireUnchanged(target, expected)
+            guard rename(replacement.path, target.path) == 0 else { throw systemError() }
+            return written
+        }
+    }
+
+    private static func create(_ target: URL, with data: Data) throws -> FileStamp {
+        try withReplacement(for: target, data) { replacement in
+            guard let written = try FileStamp.of(replacement) else { throw POSIXError(.ENOENT) }
+            // Fails rather than replace a file that appeared a moment ago.
+            if renamex_np(replacement.path, target.path, UInt32(RENAME_EXCL)) == 0 { return written }
+            guard errno == ENOTSUP else {
+                throw errno == EEXIST ? SaveError.changed(target.lastPathComponent) : systemError()
+            }
+            try requireUnchanged(target, nil)
+            guard rename(replacement.path, target.path) == 0 else { throw systemError() }
+            return written
+        }
+    }
+
+    /// The rename keeps the replacement's inode and date, so its stamp stays valid.
+    private static func withReplacement(for target: URL, _ data: Data,
+                                        _ body: (URL) throws -> FileStamp) throws -> FileStamp {
         let fm = FileManager.default
         let scratch = try fm.url(for: .itemReplacementDirectory, in: .userDomainMask,
                                  appropriateFor: target, create: true)
         defer { try? fm.removeItem(at: scratch) }
         let replacement = scratch.appendingPathComponent(target.lastPathComponent)
         try data.write(to: replacement)
-        guard copyMetadata(target, replacement) else {
-            try overwrite(target, with: data)
-            return
-        }
-        // The copied metadata includes the old modification date.
-        utimes(replacement.path, nil)
-        guard rename(replacement.path, target.path) == 0 else {
-            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
-        }
+        return try body(replacement)
     }
 }

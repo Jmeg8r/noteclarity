@@ -50,3 +50,7 @@ findings; with the fixes all 111 tests in the suite pass.
   Mine cleared the find-in-selection limit.
 - New behaviour: saving a read-only file is refused. Before, it was replaced.
 - `CLAUDE.md` and `README.md` now state the bundled-update exception to the grant rule.
+- Codex round 2 failed with 2 P1s and 9 P2s. Most came from each step resolving the file again,
+  so documents are now bound to the exact file they read (see spec, "One file per document").
+- New behaviour: Save As onto a file open in another tab is refused, and a session holding one
+  file under two names is restored as one tab.

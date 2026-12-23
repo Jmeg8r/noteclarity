@@ -27,9 +27,12 @@ chatprd_review_attempts: 0
   per bundled version. An update gains no permission the user had not already granted.
 
 ## Design
-- **Saving** (`FileSaver`): each document remembers the file its name pointed to when it was read,
-  and saves go there even if a link is redirected later. The system resolves links, with a
-  fallback for a missing target. Read-only files are refused. Then write a temporary file, copy
+- **One file per document**: a document is bound to the file its text was read from: the resolved
+  path plus a stamp (inode, size, modification time) taken from the open file. Watching,
+  reloading, saving and session drafts all use that binding; the opened name is for display.
+- **Saving** (`FileSaver`): if the file no longer matches the stamp, the change is reviewed like
+  any outside change before anything is written, and checked again just before the write lands.
+  Read-only files are refused. Then write a temporary file, copy
   the metadata onto it, and rename it into place. A file with more than one hard link, or whose
   metadata cannot be copied, is rewritten in place instead.
 - **Mixed endings**: a flag on the document, set on open, reload and session restore, cleared by
@@ -37,13 +40,16 @@ chatprd_review_attempts: 0
 - **Find scope**: the editor reports each edit synchronously, and a pure function moves the scope.
 - **Bundled plugins** (`BundledPluginSeeder`): a record file inside the Plugins folder holds a
   digest of every file in each installed copy. Copies from before the record existed are matched
-  against the digests of the versions that were on `main`. If the record is damaged, missing
+  against the digests of the versions that were on `main`. An update moves the old copy aside,
+  checks it again, and puts it back if it was edited meanwhile. If the record is damaged, missing
   plugins are assumed deleted.
 
 ## Known limits
 - A hard-linked file, or one whose metadata cannot be copied, is rewritten in place, which is
   not crash-safe. After a write error the app tries to restore the old bytes and says so if that
   fails too. A power cut during the write could damage the file.
+- Between the last check and the rename there is a brief window in which another program's write
+  to the same file would be lost.
 - The original mix of line endings is not kept after conversion.
 - Undo, typing or a merged edit that touches the edge of the scope can leave that text outside
   it. Undoing a Replace All, or reloading the file, empties the scope until text is selected again.
