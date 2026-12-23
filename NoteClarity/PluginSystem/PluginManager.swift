@@ -108,41 +108,33 @@ final class PluginManager: ObservableObject {
             FileManager.default.fileExists(atPath: resourceRoot.path)
         else { return }
 
+        // Keep the API contract next to the plugins for community devs.
+        let contract = resourceRoot.appendingPathComponent("noteclarity.d.ts")
+        if FileManager.default.fileExists(atPath: contract.path) {
+            let copy = Self.pluginsDirectory.appendingPathComponent("noteclarity.d.ts")
+            try? FileManager.default.removeItem(at: copy)
+            try? FileManager.default.copyItem(at: contract, to: copy)
+        }
+        applySeedChanges(BundledPluginSeeder(source: resourceRoot, destination: Self.pluginsDirectory).run())
+    }
+
+    /// Internal so tests can drive it with a seeder pointed at scratch folders.
+    func applySeedChanges(_ changes: [BundledPluginSeeder.Change]) {
         var seeded: [String] = []
-        let contents = (try? FileManager.default.contentsOfDirectory(
-            at: resourceRoot, includingPropertiesForKeys: [.isDirectoryKey])) ?? []
-        for item in contents {
-            var isDir: ObjCBool = false
-            FileManager.default.fileExists(atPath: item.path, isDirectory: &isDir)
-            if isDir.boolValue {
-                let destination = Self.pluginsDirectory.appendingPathComponent(item.lastPathComponent)
-                guard !FileManager.default.fileExists(atPath: destination.path) else { continue }
-                do {
-                    try FileManager.default.copyItem(at: item, to: destination)
-                } catch {
-                    NSLog("[NoteClarity] plugin seed failed for %@: %@", item.lastPathComponent,
-                          error.localizedDescription)
-                    continue
-                }
-                guard case .success(let manifest) = Self.readManifest(in: destination),
-                      case .success(let validated) = PluginManifestValidator.validate(manifest, directory: destination),
-                      let identity = PluginIdentity.digest(directory: validated.directory, mainURL: validated.mainURL)
-                else {
-                    NSLog("[NoteClarity] seeded bundled plugin %@ failed validation; leaving disabled",
-                          item.lastPathComponent)
-                    continue
-                }
-                setEnabledFlag(manifest.id, true)
-                grantStore.setGrant(PluginGrant(permissions: Set(manifest.permissions ?? []),
-                                                identity: identity),
-                                    for: manifest.id)
-                seeded.append(manifest.name)
-            } else if item.lastPathComponent == "noteclarity.d.ts" {
-                // Keep the API contract next to the plugins for community devs.
-                let dest = Self.pluginsDirectory.appendingPathComponent("noteclarity.d.ts")
-                try? FileManager.default.removeItem(at: dest)
-                try? FileManager.default.copyItem(at: item, to: dest)
+        for change in changes {
+            guard case .success(let manifest) = Self.readManifest(in: change.directory),
+                  case .success(let validated) = PluginManifestValidator.validate(manifest, directory: change.directory),
+                  let identity = PluginIdentity.digest(directory: validated.directory, mainURL: validated.mainURL)
+            else {
+                NSLog("[NoteClarity] seeded bundled plugin %@ failed validation; leaving disabled",
+                      change.directory.lastPathComponent)
+                continue
             }
+            setEnabledFlag(manifest.id, true)
+            grantStore.setGrant(PluginGrant(permissions: Set(manifest.permissions ?? []),
+                                            identity: identity),
+                                for: manifest.id)
+            seeded.append(manifest.name)
         }
         if !seeded.isEmpty {
             let names = seeded.joined(separator: ", ")
@@ -162,7 +154,8 @@ final class PluginManager: ObservableObject {
         }
     }
 
-    private func scan() {
+    /// Internal so tests can scan a scratch Plugins folder without loading anything.
+    func scan() {
         let fm = FileManager.default
         let contents = (try? fm.contentsOfDirectory(
             at: Self.pluginsDirectory, includingPropertiesForKeys: [.isDirectoryKey])) ?? []
