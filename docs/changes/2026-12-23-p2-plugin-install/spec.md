@@ -24,10 +24,33 @@ this code.
   plugin is switched on and granted its permissions without asking only on a first install into
   a Plugins folder that held no copy of it.
 
+## What is promised, and what is not
+Narrowed by James on 2026-12-23, after seven review rounds kept finding new ways for other
+programs and failures to interfere.
+
+R1 and R2 are promised when one copy of the app runs at a time, the Plugins folder and the
+profile's preferences can be read and written, and each `plugin.json` is JSON or was scanned
+before it stopped being JSON.
+
+After a run that could not write the install record, or could not lock the folder, two things
+are promised, as long as the preferences could be written: a bundled plugin that had a copy
+under its own folder name during that run does not return enabled or with a permission if it is
+deleted afterwards, and a copy under that name is not overwritten by a later run on the word of
+an older record or an earlier release.
+
+Not promised, and not to be raised as defects of this change:
+- Two copies of the app running against one profile. The lock covers installing and recording
+  only, not the approval that follows.
+- Sequences after a failed record other than the two above: copies of a bundled plugin kept
+  under other folder names, the note or the record being removed by hand while a failure note
+  stands, or failures of the preferences themselves.
+- A `plugin.json` that is not JSON in a folder that was never scanned while it was.
+- Errors reading the app's own bundled plugins.
+
 ## Design
 - **IDs**: every installed folder with a `plugin.json` reserves the ID that file names, whether
-  or not the manifest decodes or validates. The ID is read as JSON, or picked out of the text if
-  the file is not JSON, or taken from what that folder was last seen with (kept in preferences).
+  or not the manifest decodes or validates. The ID is the top-level `id` if the file is still
+  JSON, else what that folder was last seen with (kept in preferences).
   Only IDs reserved once, ignoring case, load.
 - **First install**: a bundled plugin is switched on and granted only if no other folder in the
   Plugins folder names its ID. Otherwise it is installed and left for the user to approve.
@@ -56,7 +79,9 @@ this code.
   can be updated. The same goes for a folder's remembered ID.
 - After a failed record, copies that differ from the app's are kept even if untouched, so they
   miss that update. Removing such a copy and the record file reinstalls the current version.
-- A `plugin.json` with no readable `id` in a folder never scanned before reserves nothing.
+- A `plugin.json` that is not JSON in a folder never scanned before reserves nothing.
+- While a failure note names a plugin, removing its copy counts as deleting it. The README's way
+  to get the originals back works once the app has run again without the message.
 - If the app is stopped between recording and installing a bundled plugin, that plugin counts as
   deleted; if stopped right after an update, the plugin asks for approval again.
 - A bundled plugin deleted before this version returns once more; after that, deletion holds.

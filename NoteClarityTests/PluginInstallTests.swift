@@ -97,16 +97,6 @@ final class PluginInstallTests: XCTestCase {
         XCTAssertEqual(manager.records.first?.loadError?.contains("Duplicate plugin ID"), true)
     }
 
-    /// Codex round 6, finding 1: the ID is in the file though the file is not JSON.
-    func testAnIDStaysReservedWhenItsManifestIsNotEvenJSON() throws {
-        let broken = try plugin("example.notes", in: installed, folder: "one")
-        try Data(#"{"id":"Example.Notes","name":"Notes","version":}"#.utf8)
-            .write(to: broken.appendingPathComponent("plugin.json"))
-        try plugin("example.notes", in: installed, folder: "two")
-        manager.scan()
-        XCTAssertEqual(manager.records.filter { $0.validated != nil }.count, 0)
-    }
-
     /// Codex round 6, finding 1: nothing of the ID is left, but the folder had one.
     func testAFolderKeepsTheIDItHadWhenItsManifestIsDestroyed() throws {
         let id = uniqueID()

@@ -76,11 +76,29 @@ struct BundledPluginSeeder {
 
     func run() -> [Change] {
         let fm = FileManager.default
+        let items: [URL]
+        do {
+            items = try fm.contentsOfDirectory(at: source, includingPropertiesForKeys: nil)
+                .filter { item in
+                    var isDirectory: ObjCBool = false
+                    return fm.fileExists(atPath: item.path, isDirectory: &isDirectory) && isDirectory.boolValue
+                }
+                .sorted { $0.lastPathComponent < $1.lastPathComponent }
+        } catch {
+            // Nothing was looked at, so nothing is concluded and the note stays.
+            onProblem("Could not read the bundled plugins: \(error.localizedDescription)")
+            return []
+        }
+        func present() -> [String] {
+            items.map(\.lastPathComponent).filter { fm.fileExists(atPath: destination.appendingPathComponent($0).path) }
+        }
         // One run at a time per Plugins folder: a second copy of the app would
         // otherwise decide from what the first is about to change.
         let lock = open(destination.appendingPathComponent(Self.lockName).path, O_CREAT | O_RDWR, 0o644)
         guard lock >= 0, flock(lock, LOCK_EX) == 0 else {
             if lock >= 0 { close(lock) }
+            // A folder that cannot be locked cannot be recorded in either.
+            unrecorded.set(Set(unrecorded.get() ?? []).union(present()).sorted())
             onProblem("Could not check the bundled plugins: the Plugins folder could not be locked.")
             return []
         }
@@ -88,25 +106,12 @@ struct BundledPluginSeeder {
             flock(lock, LOCK_UN)
             close(lock)
         }
-        let items: [URL]
-        do {
-            items = try fm.contentsOfDirectory(at: source, includingPropertiesForKeys: nil)
-                .filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true }
-                .sorted { $0.lastPathComponent < $1.lastPathComponent }
-        } catch {
-            // Nothing was looked at, so nothing is concluded and the note stays.
-            onProblem("Could not read the bundled plugins: \(error.localizedDescription)")
-            return []
-        }
         let saved = readRecords()
         let note = unrecorded.get()
         // After a run that could not record what it saw, nothing found is taken at
         // face value: neither a record nor a match with an earlier release says a
         // copy is still the one the app put there.
         let trust = Trust(recordIsDamaged: saved == nil, afterFailure: note != nil, seenUnrecorded: Set(note ?? []))
-        func present() -> [String] {
-            items.map(\.lastPathComponent).filter { fm.fileExists(atPath: destination.appendingPathComponent($0).path) }
-        }
         let presentAtStart = present()
         var records = saved ?? [:]
         var changes: [Change] = []
@@ -124,7 +129,9 @@ struct BundledPluginSeeder {
                 if error is RecordNotWritten { recordFailed = true }
                 // A copy that cannot be checked still exists, so deleting it later
                 // must not look like a first run.
-                if records[name] == nil, fm.fileExists(atPath: destination.appendingPathComponent(name).path) {
+                // Nor may a record being rebuilt leave out a plugin it could not check.
+                if records[name] == nil,
+                   trust.isUnreliable || fm.fileExists(atPath: destination.appendingPathComponent(name).path) {
                     records[name] = Record()
                 }
                 NSLog("[NoteClarity] plugin seed failed for %@: %@", name, error.localizedDescription)
@@ -164,7 +171,14 @@ struct BundledPluginSeeder {
         let record = records[name]
 
         guard fm.fileExists(atPath: target.path) else {
-            guard record == nil else { return nil }   // deleted by the user
+            if let record {
+                // Deleted by the user. An unreliable record must not come back to
+                // vouch for whatever copy appears here later.
+                if trust.isUnreliable, record.installed != nil {
+                    records[name] = Record(installed: nil, declined: record.declined)
+                }
+                return nil
+            }
             if trust.recordIsDamaged || trust.seenUnrecorded.contains(name) {
                 // Cannot tell "deleted" from "never installed"; do not resurrect.
                 records[name] = Record()

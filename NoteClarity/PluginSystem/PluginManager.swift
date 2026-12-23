@@ -196,17 +196,13 @@ final class PluginManager: ObservableObject {
         }
     }
 
-    /// The ID a manifest names, for one that does not decode as a whole: read
-    /// as JSON if it is JSON, else picked out of the text, else the ID this
-    /// folder was last seen with.
+    /// The ID a manifest names, for one that does not decode as a whole: its
+    /// top-level `id` if the file is still JSON, else the ID this folder was
+    /// last seen with.
     private static func readID(in directory: URL) -> String? {
-        guard let data = try? Data(contentsOf: directory.appendingPathComponent("plugin.json")) else { return nil }
-        if let fields = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+        if let data = try? Data(contentsOf: directory.appendingPathComponent("plugin.json")),
+           let fields = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
            let id = fields["id"] as? String, PluginPathPolicy.isValidID(id) { return id }
-        let text = String(decoding: data, as: UTF8.self)
-        if let match = text.firstMatch(of: /"id"\s*:\s*"([^"\\]*)"/), PluginPathPolicy.isValidID(String(match.1)) {
-            return String(match.1)
-        }
         return rememberedIDs[directory.lastPathComponent]
     }
 
@@ -221,8 +217,9 @@ final class PluginManager: ObservableObject {
 
     /// True if another folder in the Plugins folder names this ID, letter case ignored.
     private static func isClaimedElsewhere(_ id: String, besides own: URL) -> Bool {
-        let folders = (try? FileManager.default.contentsOfDirectory(
-            at: pluginsDirectory, includingPropertiesForKeys: nil)) ?? []
+        // A folder that cannot be listed may hold a copy: no automatic approval then.
+        guard let folders = try? FileManager.default.contentsOfDirectory(
+            at: pluginsDirectory, includingPropertiesForKeys: nil) else { return true }
         return folders.contains { folder in
             folder.lastPathComponent != own.lastPathComponent
                 && readID(in: folder)?.lowercased() == id.lowercased()
@@ -232,8 +229,9 @@ final class PluginManager: ObservableObject {
     /// Internal so tests can scan a scratch Plugins folder without loading anything.
     func scan() {
         let fm = FileManager.default
-        let contents = (try? fm.contentsOfDirectory(
-            at: Self.pluginsDirectory, includingPropertiesForKeys: [.isDirectoryKey])) ?? []
+        let listing = try? fm.contentsOfDirectory(
+            at: Self.pluginsDirectory, includingPropertiesForKeys: [.isDirectoryKey])
+        let contents = listing ?? []
         var found: [PluginRecord] = []
         var unreadable: [String] = []
         /// IDs named by manifests that could not be read in full.
@@ -288,7 +286,8 @@ final class PluginManager: ObservableObject {
             found[idx].loadError = "Duplicate plugin ID '\(found[idx].manifest.id)' (letter case is ignored) — not loaded. Remove the extra copy and reload."
         }
 
-        Self.rememberedIDs = seenIDs
+        // A listing that failed says nothing about which folders are gone.
+        if listing != nil { Self.rememberedIDs = seenIDs }
         records = found.sorted { $0.manifest.name.localizedCaseInsensitiveCompare($1.manifest.name) == .orderedAscending }
         if !unreadable.isEmpty {
             let names = unreadable.joined(separator: ", ")

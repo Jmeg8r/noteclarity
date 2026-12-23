@@ -57,3 +57,10 @@ stopped run of 140,168), 160,296, 175,341.
   automatic approval; the failure note names plugins, lives in the profile's preferences and is
   cleared only by a complete recorded run; a stale record authorises nothing after a failure;
   runs take turns through a lock file; a copy changed during an update is recorded as edited.
+- Codex round 7 failed with 8 P2s and no P1, most in the recovery code added for rounds 5 and 6.
+  James narrowed the scope (see spec, "What is promised, and what is not"). Fixed inside it: an
+  unreadable manifest keeps its remembered ID, a folder that cannot be locked leaves a failure
+  note, a damaged record is not rebuilt without a plugin it could not check, and a stale record
+  stays distrusted when the copy was away during recovery. Dropped: picking an ID out of
+  non-JSON text, which could pick a command's ID. Outside it: two copies of the app at once,
+  and copies under other folder names after a failed record.

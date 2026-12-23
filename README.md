@@ -55,6 +55,8 @@ JSON Formatter adds commands to the **Plugins** menu. Later launches update copi
 have not edited, keep the ones you have, and leave deleted ones deleted. To get the
 originals back, quit the app, remove `.bundled-plugins.json` and any edited copies from
 that folder, and reopen it.
+If the app has just said it could not record the bundled plugins, open and quit it once
+more before doing this.
 
 ---
 
