@@ -14,7 +14,6 @@ risk_reason: "It decides which plugin code is installed, enabled and granted per
 touches:
   - NoteClarity/PluginSystem/BundledPluginSeeder.swift
   - NoteClarity/PluginSystem/PluginManager.swift
-  - NoteClarity/PluginSystem/PluginInstance.swift
   - NoteClarityTests/PluginInstallTests.swift
   - CLAUDE.md
   - README.md

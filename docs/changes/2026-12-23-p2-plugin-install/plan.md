@@ -10,7 +10,7 @@ linear: pending
 ## Files that change
 - New: `NoteClarity/PluginSystem/BundledPluginSeeder.swift`,
   `NoteClarityTests/PluginInstallTests.swift`
-- Changed: `PluginManager.swift`, `PluginInstance.swift`, `README.md`, `CLAUDE.md`
+- Changed: `PluginManager.swift`, `README.md`, `CLAUDE.md`
 
 ## Order of work
 1. James accepts evals.md.
@@ -49,4 +49,4 @@ stopped run of 140,168), 160,296, 175,341.
   overwritten.
 
 ## Deviations
-none yet
+- `PluginInstance.swift` is not touched: its one changed line in PR 28 belongs to the editor work.

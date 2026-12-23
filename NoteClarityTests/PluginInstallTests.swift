@@ -66,6 +66,16 @@ final class PluginInstallTests: XCTestCase {
         XCTAssertEqual(manager.records.count, 3)
     }
 
+    /// A broken plugin still owns its ID, and its stored data.
+    func testABrokenPluginStillReservesItsID() throws {
+        let broken = try plugin("example.notes", in: installed, folder: "one")
+        try FileManager.default.removeItem(at: broken.appendingPathComponent("main.js"))
+        try plugin("Example.Notes", in: installed, folder: "two")
+        manager.scan()
+        XCTAssertEqual(manager.records.count, 2)
+        XCTAssertEqual(manager.records.filter { $0.validated != nil }.count, 0)
+    }
+
     // MARK: P2-05
 
     func testFirstRunInstallsAndEnables() throws {
@@ -135,6 +145,190 @@ final class PluginInstallTests: XCTestCase {
         return SHA256.hash(data: input).map { String(format: "%02x", $0) }.joined()
     }
 
+    func testAnEditThatMatchesAnOldReleaseIsStillTheUsersEdit() throws {
+        let id = uniqueID()
+        let old = try plugin(id, in: root, folder: "old", panel: "v1")
+        try plugin(id, in: source, panel: "v2")
+        let known = [id: Set([try legacyDigest(old)])]
+        _ = seed(earlier: known)
+        try plugin(id, in: installed, panel: "v1")
+        _ = seed(earlier: known)
+        XCTAssertEqual(try panel(id), "v1")
+    }
+
+    func testADamagedRecordDoesNotBringADeletedPluginBack() throws {
+        let id = uniqueID()
+        try plugin(id, in: source)
+        _ = seed()
+        try FileManager.default.removeItem(at: installed.appendingPathComponent(id))
+        try Data("not json".utf8).write(to: installed.appendingPathComponent(BundledPluginSeeder.recordName))
+        for _ in 0..<2 { XCTAssertEqual(seed(), []) }
+        XCTAssertEqual(manager.records.count, 0)
+    }
+
+    func testADamagedRecordDoesNotOverwriteARestoredOldRelease() throws {
+        let id = uniqueID()
+        let old = try plugin(id, in: root, folder: "old", panel: "v1")
+        try plugin(id, in: source, panel: "v2")
+        let known = [id: Set([try legacyDigest(old)])]
+        _ = seed(earlier: known)
+        try plugin(id, in: installed, panel: "v1")
+        try Data("not json".utf8).write(to: installed.appendingPathComponent(BundledPluginSeeder.recordName))
+        for _ in 0..<2 {
+            _ = seed(earlier: known)
+            XCTAssertEqual(try panel(id), "v1")
+        }
+    }
+
+    func testAnEditMadeDuringTheUpdateSurvives() throws {
+        let id = uniqueID()
+        try plugin(id, in: source, panel: "v1")
+        _ = seed()
+        try plugin(id, in: source, panel: "v2")
+        var seeder = BundledPluginSeeder(source: source, destination: installed, earlierReleases: [:])
+        seeder.beforeReplacing = { try? Data("late edit".utf8).write(to: $0.appendingPathComponent("panel.html")) }
+        XCTAssertEqual(seeder.run().map(\.action), [.keptModified])
+        XCTAssertEqual(try panel(id), "late edit")
+    }
+
+    func testAPluginThatCouldNotBeReadAtFirstStaysDeletedLater() throws {
+        let id = uniqueID()
+        try plugin(id, in: source, panel: "v2")
+        let copy = try plugin(id, in: installed, panel: "v1")
+        let unreadable = copy.appendingPathComponent("panel.html").path
+        XCTAssertEqual(chmod(unreadable, 0), 0)
+        XCTAssertEqual(seed(), [])
+        XCTAssertEqual(chmod(unreadable, 0o644), 0)
+        try FileManager.default.removeItem(at: copy)
+        XCTAssertEqual(seed(), [])
+        XCTAssertEqual(manager.records.count, 0)
+    }
+
+    func testCodeEditedRightAfterAnUpdateDoesNotInheritTheApproval() throws {
+        let id = uniqueID()
+        try plugin(id, in: source, panel: "v1")
+        _ = seed()
+        let approved = try XCTUnwrap(manager.grantStore.grant(for: id))
+        try Data("// main v2".utf8).write(to: source.appendingPathComponent("\(id)/main.js"))
+        let changes = BundledPluginSeeder(source: source, destination: installed, earlierReleases: [:]).run()
+        let script = installed.appendingPathComponent("\(id)/main.js")
+        try Data("// not what the app installed".utf8).write(to: script)
+        manager.applySeedChanges(changes)
+        XCTAssertEqual(manager.grantStore.grant(for: id), approved)
+    }
+
+    func testAnUntouchedUpdateDoesInheritTheApproval() throws {
+        let id = uniqueID()
+        try plugin(id, in: source, panel: "v1")
+        _ = seed()
+        let approved = try XCTUnwrap(manager.grantStore.grant(for: id))
+        try Data("// main v2".utf8).write(to: source.appendingPathComponent("\(id)/main.js"))
+        _ = seed()
+        let directory = installed.appendingPathComponent(id)
+        let now = try XCTUnwrap(manager.grantStore.grant(for: id))
+        XCTAssertNotEqual(now.identity, approved.identity)
+        XCTAssertEqual(now.identity, PluginIdentity.digest(directory: directory, mainURL: directory.appendingPathComponent("main.js")))
+    }
+
+    func testNothingIsInstalledThatCannotBeRecorded() throws {
+        let id = uniqueID()
+        try plugin(id, in: source)
+        var problems: [String] = []
+        var seeder = BundledPluginSeeder(source: source, destination: installed, earlierReleases: [:])
+        seeder.saveRecord = { _, _ in throw CocoaError(.fileWriteNoPermission) }
+        seeder.onProblem = { problems.append($0) }
+        XCTAssertEqual(seeder.run(), [])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: installed.appendingPathComponent(id).path))
+        XCTAssertFalse(problems.isEmpty)
+        XCTAssertEqual(seed().map(\.action), [.installed], "it installs once recording works again")
+    }
+
+    func testAnOldCopyThatCannotBeDeletedDoesNotUndoTheUpdate() throws {
+        let id = uniqueID()
+        try plugin(id, in: source, panel: "v1")
+        _ = seed()
+        let old = installed.appendingPathComponent("\(id)/panel.html")
+        let handle = try FileHandle(forReadingFrom: old)
+        XCTAssertEqual(chflags(old.path, UInt32(UF_IMMUTABLE)), 0)
+        defer { fchflags(handle.fileDescriptor, 0); try? handle.close() }
+        try plugin(id, in: source, panel: "v2")
+        let changes = seed()
+        XCTAssertEqual(changes.count, 1)
+        XCTAssertNotEqual(changes.first?.action, .keptModified)
+        XCTAssertEqual(try panel(id), "v2")
+    }
+
+    func testARollbackSurvivesAnUpdateThatCouldNotBeRecorded() throws {
+        let id = uniqueID()
+        try plugin(id, in: source, panel: "v1")
+        _ = seed()
+        try plugin(id, in: source, panel: "v2")
+        var seeder = BundledPluginSeeder(source: source, destination: installed, earlierReleases: [:])
+        var isReplacing = false
+        seeder.beforeReplacing = { _ in isReplacing = true }
+        seeder.saveRecord = {
+            if isReplacing { throw CocoaError(.fileWriteNoPermission) }
+            try $0.write(to: $1, options: .atomic)
+        }
+        _ = seeder.run()
+        XCTAssertEqual(try panel(id), "v2")
+        try plugin(id, in: installed, panel: "v1")
+        _ = seed()
+        XCTAssertEqual(try panel(id), "v1")
+    }
+
+    /// With no record possible, a deleted plugin may return, but never with more
+    /// than the user had last allowed.
+    func testAPluginThatReturnsUnrecordedKeepsItsLastState() throws {
+        let id = uniqueID()
+        try plugin(id, in: source)
+        _ = seed()
+        manager.setEnabled(try XCTUnwrap(manager.records.first).id, false)
+        try FileManager.default.removeItem(at: installed.appendingPathComponent(id))
+        try FileManager.default.removeItem(at: installed.appendingPathComponent(BundledPluginSeeder.recordName))
+        try plugin(id, in: source, permissions: ["storage", "network"])
+        _ = seed()
+        XCTAssertEqual(manager.records.first?.enabled, false)
+        XCTAssertEqual(manager.grantStore.grant(for: id)?.permissions, ["storage"])
+    }
+
+    func testEditingTheCurrentVersionIsNotReportedAsAnUpdate() throws {
+        let id = uniqueID()
+        try plugin(id, in: source)
+        _ = seed()
+        try plugin(id, in: installed, panel: "mine")
+        XCTAssertEqual(seed(), [])
+        XCTAssertEqual(try panel(id), "mine")
+    }
+
+    func testTheNoticeAppearsEvenWhenTheEditedManifestIsInvalid() throws {
+        let host = ToastRecorder()
+        manager.host = host
+        let id = uniqueID()
+        try plugin(id, in: source, panel: "v1")
+        _ = seed()
+        try Data("{".utf8).write(to: installed.appendingPathComponent("\(id)/plugin.json"))
+        try plugin(id, in: source, panel: "v2")
+        _ = seed()
+        let drained = expectation(description: "toasts delivered")
+        DispatchQueue.main.async { drained.fulfill() }
+        wait(for: [drained], timeout: 5)
+        XCTAssertTrue(host.toasts.contains { $0.contains("edited") && $0.contains(id) }, "\(host.toasts)")
+    }
+
+    /// These are the copies on `main` when the install record was introduced;
+    /// an untouched one that skips this release must still be recognised.
+    func testTheReleaseTableCoversEveryPluginVersionBeforeTheRecord() {
+        let table = BundledPluginSeeder(source: source, destination: installed).earlierReleases
+        for (name, prefixes) in ["com.example.docstats": ["e8421d97", "09f110a8", "60b3eca7", "1c847f23"],
+                                 "com.example.jsonformatter": ["3eee78c2", "c49d10e8"],
+                                 "com.example.markdownpreview": ["8e70e863", "7e01c7a2", "4dd83ec4", "a7d37d31"]] {
+            for prefix in prefixes {
+                XCTAssertTrue(table[name]?.contains { $0.hasPrefix(prefix) } == true, "\(name) \(prefix)")
+            }
+        }
+    }
+
     func testAnUpdateAskingForMorePermissionsIsNotGrantedThem() throws {
         let id = uniqueID()
         try plugin(id, in: source, panel: "v1")
@@ -152,4 +346,15 @@ final class PluginInstallTests: XCTestCase {
         manager.scan()
         XCTAssertEqual(manager.records.filter { $0.validated != nil }.count, 3)
     }
+}
+
+private final class ToastRecorder: PluginHostContext {
+    var toasts: [String] = []
+    var activeEditor: EditorController? { nil }
+    var activeDoc: Document? { nil }
+    var appVersion: String { "test" }
+    func pluginToast(_ text: String) { toasts.append(text) }
+    func setDocumentLanguage(_ id: String) -> Bool { false }
+    func revealPanel(_ panel: PanelController) {}
+    func panelsChanged() {}
 }
