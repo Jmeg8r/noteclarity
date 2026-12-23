@@ -169,6 +169,27 @@ then enables it and stores a grant.
   down, and the empty `updateNSView` cannot install the new one. Reported by Codex on PR 27;
   not reproduced.
 
+## Added on 2026-12-23, reported by Codex on PR 28
+
+Older than PR 28 and outside it. Read by Codex, not reproduced. Line numbers are from PR 28.
+
+- **P2-06 Plugins can put carriage returns into the editor.** Text from a plugin is inserted
+  without converting its line endings (`PluginInstance.swift:259-264`, `:276-284`, `:304-315`), so
+  an LF file can be saved with stray CR characters.
+- **P2-07 A UTF-16 file without a byte-order mark gains one on save**, even with no edits
+  (`TextModel.swift:77-93`, `:135-140`). Codex gave this no severity; P2 is my grading.
+- **P3-11 "Saved with unrepresentable characters replaced" appears before the write**
+  (`AppState.swift:520-522`), so a failed save can show both messages. Severity also mine.
+- **P3-12 A plugin's script is read again after its digest is checked**
+  (`PluginManager.swift:262-284`, `PluginInstance.swift:80-85`), so a script saved between the
+  two reads runs without matching the digest. Reported in round 5; severity mine.
+- **P3-13 A plugin that edits the document on `document.saved` can lose that edit at close**
+  (`AppState.swift:356-368`, `:558-567`, `PluginInstance.swift:129-133`): the tab closes right
+  after the save, dirty or not. Reported in round 5; severity mine.
+- **P3-14 Replace All reports success even if the text view refuses the change**
+  (`Search.swift:174-178`, `EditorController.swift:131-139`). Codex found no ordinary way to
+  trigger the refusal. Reported in round 5; severity mine.
+
 ## Found in the old checkout, already fixed on `main`
 
 These still apply to the installed July build. Confirmed on `a3e73f2` unless noted.
