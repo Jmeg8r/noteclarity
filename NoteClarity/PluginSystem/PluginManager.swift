@@ -306,7 +306,7 @@ final class PluginManager: ObservableObject {
             loadInstance(recordKey: recordKey)
             if instances[pluginID] != nil, let doc = host?.activeDoc {
                 emit(.documentOpened, [
-                    "path": doc.url?.path as Any? ?? NSNull(),
+                    "path": doc.reportedPath as Any? ?? NSNull(),
                     "language": doc.language.id,
                     "length": doc.controller?.utf16Length ?? 0,
                 ])
