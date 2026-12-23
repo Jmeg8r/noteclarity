@@ -36,14 +36,17 @@ final class PanelController: NSObject, Identifiable {
     private var outgoingQueue: [String] = []
     var onMessageCallbacks: [JSValue] = []
     weak var instance: PluginInstance?
+    private let linkGate: PanelLinkGate
 
     init(pluginID: String, panelID: String, title: String, location: PanelLocation,
-         html: String, baseURL: URL, instance: PluginInstance?, networkAllowed: Bool) {
+         html: String, baseURL: URL, instance: PluginInstance?, networkAllowed: Bool,
+         linkGate: PanelLinkGate) {
         self.pluginID = pluginID
         self.panelID = panelID
         self.title = title
         self.location = location
         self.instance = instance
+        self.linkGate = linkGate
 
         let configuration = WKWebViewConfiguration()
         // Panels are ephemeral render surfaces — no cookies/local storage
@@ -185,7 +188,7 @@ extension PanelController: WKNavigationDelegate {
         if navigationAction.navigationType == .linkActivated,
            let url = navigationAction.request.url,
            url.scheme?.lowercased() == "https" {
-            NSWorkspace.shared.open(url)
+            linkGate.request(url)
         }
         decisionHandler(.cancel)
     }

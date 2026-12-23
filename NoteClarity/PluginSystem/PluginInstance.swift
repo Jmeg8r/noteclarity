@@ -18,6 +18,9 @@ final class PluginInstance {
     let granted: Set<String>
     unowned let manager: PluginManager
 
+    /// One gate per loaded plugin, so re-registering a panel cannot reset the user's choice.
+    private lazy var linkGate = PanelLinkGate(pluginName: manifest.name, pluginID: manifest.id)
+
     private(set) var context: JSContext?
     private(set) var commandCallbacks: [String: JSValue] = [:]
     private var eventListeners: [String: [JSValue]] = [:]
@@ -413,7 +416,8 @@ final class PluginInstance {
             let panel = PanelController(pluginID: self.manifest.id, panelID: panelID,
                                         title: title, location: location,
                                         html: html, baseURL: self.directory, instance: self,
-                                        networkAllowed: self.has(.network))
+                                        networkAllowed: self.has(.network),
+                                        linkGate: self.linkGate)
             self.panels[panelID] = panel
             self.manager.contributionsDidChange()
             return self.makePanelHandle(ctx, panel: panel)
