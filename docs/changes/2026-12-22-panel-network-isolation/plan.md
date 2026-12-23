@@ -38,3 +38,10 @@ pass after it.
 - WebKit's private peer-connection preference: private API, and leaves WebTransport open.
 - Opening links only after a real mouse or key event: would break VoiceOver activation.
 - A manifest list of allowed hosts: an API change, and a plugin could still send text there.
+
+## Deviations
+- The prompt's default button took a second red/fix pair. AppKit gives a button titled
+  "Cancel" only the Escape key, so the first version had no default. Return is now bound to
+  Cancel. The cost: Escape no longer dismisses this prompt.
+- `link-prompt.png` is the real alert's layers rendered off screen, so the default button's
+  tint is not visible in it. The test `testReturnKeyInThePromptMeansCancel` covers the binding.

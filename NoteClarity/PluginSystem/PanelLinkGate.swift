@@ -50,7 +50,8 @@ final class PanelLinkGate {
         alert.messageText = "Open a link from a plugin?"
         alert.informativeText = promptDetail(for: url, pluginName: pluginName, pluginID: pluginID)
         // Cancel is the default: a prompt that appears mid-typing must not open on Return.
-        alert.addButton(withTitle: "Cancel")
+        // Set by hand because AppKit gives a button titled "Cancel" only the Escape key.
+        alert.addButton(withTitle: "Cancel").keyEquivalent = "\r"
         alert.addButton(withTitle: "Open Link")
         alert.addButton(withTitle: "Block Links From This Plugin")
         return alert
