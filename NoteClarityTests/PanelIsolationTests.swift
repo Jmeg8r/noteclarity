@@ -115,6 +115,14 @@ final class PanelIsolationTests: XCTestCase {
         XCTAssertLessThan(text.count, 1_000)
     }
 
+    func testReturnKeyInThePromptMeansCancel() {
+        let alert = PanelLinkGate.makeAlert(for: URL(string: "https://example.invalid/")!,
+                                            pluginName: "Fixture", pluginID: "nc.fixture")
+        alert.layout()
+        XCTAssertEqual(alert.buttons.map(\.title), ["Cancel", "Open Link", "Block Links From This Plugin"])
+        XCTAssertEqual(alert.buttons.filter { $0.keyEquivalent == "\r" }.map(\.title), ["Cancel"])
+    }
+
     /// The shipped preview must still render with the lockdown applied.
     func testBundledMarkdownPanelRendersWithoutNetwork() throws {
         let directory = try XCTUnwrap(Bundle.main.resourceURL)

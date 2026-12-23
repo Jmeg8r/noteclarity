@@ -45,7 +45,7 @@ final class PanelLinkGate {
             + "The address can contain text from your document.\n\nSite: \(url.host ?? "unknown")\n\n\(shown)"
     }
 
-    private static func prompt(for url: URL, pluginName: String, pluginID: String) -> Choice {
+    static func makeAlert(for url: URL, pluginName: String, pluginID: String) -> NSAlert {
         let alert = NSAlert()
         alert.messageText = "Open a link from a plugin?"
         alert.informativeText = promptDetail(for: url, pluginName: pluginName, pluginID: pluginID)
@@ -53,7 +53,11 @@ final class PanelLinkGate {
         alert.addButton(withTitle: "Cancel")
         alert.addButton(withTitle: "Open Link")
         alert.addButton(withTitle: "Block Links From This Plugin")
-        switch alert.runModal() {
+        return alert
+    }
+
+    private static func prompt(for url: URL, pluginName: String, pluginID: String) -> Choice {
+        switch makeAlert(for: url, pluginName: pluginName, pluginID: pluginID).runModal() {
         case .alertSecondButtonReturn: return .open
         case .alertThirdButtonReturn: return .block
         default: return .cancel
