@@ -37,6 +37,11 @@ Severity follows the Ironclad "grade by harm" definitions.
 
 ## P1
 
+**Both fixed on `main` by PR 27 (merge `2a6b070`).** While fixing them I found that WebTransport
+leaked the same way as WebRTC, from web workers too, and that the script-based fix suggested
+under P1-01 would have left it open. The fix uses WebKit's Lockdown Mode instead. DNS prefetch
+could not be measured and is not known to be closed.
+
 ### P1-01 A panel without the `network` permission can still send data out over WebRTC
 `PanelController.swift:135-136` blocks only `^https?://` and `^wss?://`. WebRTC traffic is
 not a URL load, so the rule list never sees it. `RTCPeerConnection` exists in the panel web
@@ -158,6 +163,11 @@ then enables it and stores a grant.
   `NOTECLARITY_SUPPORT_DIR` it stops the app on a precondition.
 - **P3-09 External reload reads up to 50 MB on the main thread**, and a failed reload marks
   a clean document as changed (`AppState.swift:476-482`).
+
+- **P3-10 A visible panel that registers again under the same ID may go blank**
+  (`MainWindowView.swift:36-37`, `:102-103`; `SidebarView.swift:34`). The old web view is torn
+  down, and the empty `updateNSView` cannot install the new one. Reported by Codex on PR 27;
+  not reproduced.
 
 ## Found in the old checkout, already fixed on `main`
 
