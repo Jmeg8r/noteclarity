@@ -202,8 +202,10 @@ Ungated: `ui.showNotification`, `events.on/off`, `console.log`, and
 symlink-resolved).
 
 Panels render the plugin's local HTML and nothing else: without the `network`
-permission all http(s)/websocket subresource loads are blocked, in-panel navigation
-is refused, and clicked `https` links open in the default browser. Bridge messages
+permission all http(s)/websocket subresource loads are blocked and WebRTC and
+WebTransport are unavailable (the panel runs in WebKit's Lockdown Mode, which also
+turns off features such as WebGL). In-panel navigation is refused. An `https` link
+opens in the default browser only after the user confirms the address. Bridge messages
 are accepted only from the panel's own main frame.
 
 ### Lifecycle

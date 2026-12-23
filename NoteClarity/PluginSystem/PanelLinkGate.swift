@@ -1,11 +1,18 @@
 import AppKit
 
 /// Decides whether a link inside a plugin panel may open in the default browser.
+///
+/// WebKit reports a scripted `element.click()` exactly like a real click, and a
+/// URL can carry document text, so every open needs the user's own answer.
 final class PanelLinkGate {
     enum Choice { case open, cancel, block }
 
+    private static let maxShownURLLength = 300
+
     private let ask: (URL) -> Choice
     private let open: (URL) -> Void
+    private var asking = false
+    private var blocked = false
 
     init(ask: @escaping (URL) -> Choice, open: @escaping (URL) -> Void) {
         self.ask = ask
@@ -13,10 +20,43 @@ final class PanelLinkGate {
     }
 
     convenience init(pluginName: String, pluginID: String) {
-        self.init(ask: { _ in .open }, open: { NSWorkspace.shared.open($0) })
+        self.init(ask: { Self.prompt(for: $0, pluginName: pluginName, pluginID: pluginID) },
+                  open: { NSWorkspace.shared.open($0) })
     }
 
-    func request(_ url: URL) { open(url) }
+    /// Requests made while a prompt is up are dropped, so script cannot stack prompts.
+    func request(_ url: URL) {
+        guard !blocked, !asking else { return }
+        asking = true
+        defer { asking = false }
+        switch ask(url) {
+        case .open: open(url)
+        case .cancel: break
+        case .block: blocked = true
+        }
+    }
 
-    static func promptDetail(for url: URL, pluginName: String, pluginID: String) -> String { url.absoluteString }
+    static func promptDetail(for url: URL, pluginName: String, pluginID: String) -> String {
+        let full = url.absoluteString
+        let shown = full.count > maxShownURLLength
+            ? "\(full.prefix(maxShownURLLength))… (\(full.count) characters)"
+            : full
+        return "The plugin “\(pluginName)” (\(pluginID)) wants to open this address in your browser. "
+            + "The address can contain text from your document.\n\nSite: \(url.host ?? "unknown")\n\n\(shown)"
+    }
+
+    private static func prompt(for url: URL, pluginName: String, pluginID: String) -> Choice {
+        let alert = NSAlert()
+        alert.messageText = "Open a link from a plugin?"
+        alert.informativeText = promptDetail(for: url, pluginName: pluginName, pluginID: pluginID)
+        // Cancel is the default: a prompt that appears mid-typing must not open on Return.
+        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: "Open Link")
+        alert.addButton(withTitle: "Block Links From This Plugin")
+        switch alert.runModal() {
+        case .alertSecondButtonReturn: return .open
+        case .alertThirdButtonReturn: return .block
+        default: return .cancel
+        }
+    }
 }

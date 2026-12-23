@@ -6,12 +6,17 @@ author: james
 accepted_by: claude
 linear: pending
 source: conversation
-build: not-started
+build: done
 chatprd_review_status: not-run:repo not in chatprd-repos.json
 chatprd_review_attempts: 0
 risk: high
 risk_reason: "If this breaks, a plugin with no network permission can send the user's document text out of the app."
 touches:
+  - NoteClarity/PluginSystem/PanelLinkGate.swift
+  - NoteClarity/PluginSystem/PanelController.swift
+  - NoteClarity/PluginSystem/PluginInstance.swift
+  - NoteClarityTests/PanelIsolationTests.swift
+  - README.md
 ---
 # Intent: close the two P1 panel leaks
 
