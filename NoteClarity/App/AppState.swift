@@ -48,6 +48,9 @@ final class Document: ObservableObject, Identifiable {
 
     var currentText: String { controller?.text ?? pendingText }
 
+    /// The path plugins are given.
+    var reportedPath: String? { url?.path }
+
     init(url: URL?, text: String, encoding: FileEncoding, lineEnding: LineEnding, language: Language,
          id: UUID = UUID()) {
         self.id = id
@@ -399,6 +402,11 @@ final class AppState: ObservableObject {
         panel.canCreateDirectories = true
         panel.nameFieldStringValue = document.url?.lastPathComponent ?? "\(document.displayName).txt"
         guard panel.runModal() == .OK, let url = panel.url else { return false }
+        return saveAs(document, to: url)
+    }
+
+    /// The part after the panel, so tests can drive it.
+    func saveAs(_ document: Document, to url: URL) -> Bool {
         if let file = try? FileSaver.target(of: url), let other = openDocument(for: file), other.id != document.id {
             showToast("“\(url.lastPathComponent)” is open in another tab. Close that tab first, or choose another name.")
             return false

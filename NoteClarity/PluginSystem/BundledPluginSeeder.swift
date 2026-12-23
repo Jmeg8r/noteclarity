@@ -37,6 +37,8 @@ struct BundledPluginSeeder {
     var earlierReleases: [String: Set<String>] = Self.releasesBeforeRecords
     /// Receives a sentence for the user about each thing that went wrong.
     var onProblem: (String) -> Void = { _ in }
+    /// Replaceable so tests can make it fail.
+    var saveRecord: (Data, URL) throws -> Void = { try $0.write(to: $1, options: .atomic) }
     /// Runs between checking an installed copy and replacing it. For tests of
     /// an edit that lands in that moment.
     var beforeReplacing: (URL) -> Void = { _ in }
@@ -189,7 +191,7 @@ struct BundledPluginSeeder {
         do {
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-            try encoder.encode(records).write(to: recordURL, options: .atomic)
+            try saveRecord(encoder.encode(records), recordURL)
         } catch {
             NSLog("[NoteClarity] could not save the bundled plugin record: %@", error.localizedDescription)
             onProblem("Could not record installed plugins, so a deleted one may return: \(error.localizedDescription)")

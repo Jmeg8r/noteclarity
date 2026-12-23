@@ -194,6 +194,60 @@ final class PluginInstallTests: XCTestCase {
         XCTAssertEqual(manager.records.count, 0)
     }
 
+    func testCodeEditedRightAfterAnUpdateDoesNotInheritTheApproval() throws {
+        let id = uniqueID()
+        try plugin(id, in: source, panel: "v1")
+        _ = seed()
+        let approved = try XCTUnwrap(manager.grantStore.grant(for: id))
+        try Data("// main v2".utf8).write(to: source.appendingPathComponent("\(id)/main.js"))
+        let changes = BundledPluginSeeder(source: source, destination: installed, earlierReleases: [:]).run()
+        let script = installed.appendingPathComponent("\(id)/main.js")
+        try Data("// not what the app installed".utf8).write(to: script)
+        manager.applySeedChanges(changes)
+        XCTAssertEqual(manager.grantStore.grant(for: id), approved)
+    }
+
+    func testAnUntouchedUpdateDoesInheritTheApproval() throws {
+        let id = uniqueID()
+        try plugin(id, in: source, panel: "v1")
+        _ = seed()
+        let approved = try XCTUnwrap(manager.grantStore.grant(for: id))
+        try Data("// main v2".utf8).write(to: source.appendingPathComponent("\(id)/main.js"))
+        _ = seed()
+        let directory = installed.appendingPathComponent(id)
+        let now = try XCTUnwrap(manager.grantStore.grant(for: id))
+        XCTAssertNotEqual(now.identity, approved.identity)
+        XCTAssertEqual(now.identity, PluginIdentity.digest(directory: directory, mainURL: directory.appendingPathComponent("main.js")))
+    }
+
+    func testNothingIsInstalledThatCannotBeRecorded() throws {
+        let id = uniqueID()
+        try plugin(id, in: source)
+        var problems: [String] = []
+        var seeder = BundledPluginSeeder(source: source, destination: installed, earlierReleases: [:])
+        seeder.saveRecord = { _, _ in throw CocoaError(.fileWriteNoPermission) }
+        seeder.onProblem = { problems.append($0) }
+        XCTAssertEqual(seeder.run(), [])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: installed.appendingPathComponent(id).path))
+        XCTAssertFalse(problems.isEmpty)
+        XCTAssertEqual(seed().map(\.action), [.installed], "it installs once recording works again")
+    }
+
+    func testAnOldCopyThatCannotBeDeletedDoesNotUndoTheUpdate() throws {
+        let id = uniqueID()
+        try plugin(id, in: source, panel: "v1")
+        _ = seed()
+        let old = installed.appendingPathComponent("\(id)/panel.html")
+        let handle = try FileHandle(forReadingFrom: old)
+        XCTAssertEqual(chflags(old.path, UInt32(UF_IMMUTABLE)), 0)
+        defer { fchflags(handle.fileDescriptor, 0); try? handle.close() }
+        try plugin(id, in: source, panel: "v2")
+        let changes = seed()
+        XCTAssertEqual(changes.count, 1)
+        XCTAssertNotEqual(changes.first?.action, .keptModified)
+        XCTAssertEqual(try panel(id), "v2")
+    }
+
     func testEditingTheCurrentVersionIsNotReportedAsAnUpdate() throws {
         let id = uniqueID()
         try plugin(id, in: source)

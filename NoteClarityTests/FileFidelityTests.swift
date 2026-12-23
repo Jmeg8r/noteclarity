@@ -210,6 +210,93 @@ final class FileFidelityTests: XCTestCase {
         XCTAssertEqual(try bytes(folder.appendingPathComponent("february.txt")), "x\n")
     }
 
+    func testSaveAsDoesNotOverwriteAFileThatAppearedDuringItsQuestions() throws {
+        let document = try open(file("mixed.txt", "a\r\nb\n"))
+        let export = folder.appendingPathComponent("export.txt")
+        app.confirmMixedEndingsSave = { _ in
+            try? Data("important".utf8).write(to: export)
+            return true
+        }
+        XCTAssertFalse(app.saveAs(document, to: export))
+        XCTAssertEqual(try bytes(export), "important")
+        XCTAssertEqual(document.url?.lastPathComponent, "mixed.txt")
+    }
+
+    func testSaveAsReplacesTheFileThePanelConfirmed() throws {
+        let document = try open(file("source.txt", "text"))
+        let existing = try file("existing.txt", "older")
+        XCTAssertTrue(app.saveAs(document, to: existing))
+        XCTAssertEqual(try bytes(existing), "text")
+        XCTAssertEqual(document.url?.lastPathComponent, "existing.txt")
+        try edit(document, to: "text 2")
+        XCTAssertTrue(app.save(document))
+        XCTAssertEqual(try bytes(existing), "text 2")
+    }
+
+    /// The new link leads to the same inode, so only the link itself gives it away.
+    func testAFileReplacedByALinkToItselfKeepsTheLink() throws {
+        let notes = try file("notes.txt", "old")
+        let document = try open(notes)
+        try edit(document, to: "new")
+        let archive = folder.appendingPathComponent("archive.txt")
+        try FileManager.default.moveItem(at: notes, to: archive)
+        _ = try link("notes.txt", to: "archive.txt")
+        XCTAssertTrue(app.save(document))
+        XCTAssertTrue(isLink(notes))
+        XCTAssertEqual(try bytes(archive), "new")
+    }
+
+    func testALinkOrLockAddedWhileTheSaveIsPreparedStopsIt() throws {
+        let linked = try file("linked.txt", "old")
+        let second = folder.appendingPathComponent("second.txt")
+        XCTAssertThrowsError(try FileSaver.write(Data("new".utf8), to: linked, expecting: FileStamp.of(linked)) {
+            try? FileManager.default.linkItem(at: linked, to: second)
+            return FileSaver.copyMetadata(from: $0, to: $1)
+        })
+        XCTAssertEqual(try bytes(linked), "old")
+        XCTAssertEqual(try bytes(second), "old")
+
+        let locked = try file("locked.txt", "old")
+        XCTAssertThrowsError(try FileSaver.write(Data("new".utf8), to: locked, expecting: FileStamp.of(locked)) {
+            chmod(locked.path, 0o444)
+            return FileSaver.copyMetadata(from: $0, to: $1)
+        })
+        XCTAssertEqual(try bytes(locked), "old")
+    }
+
+    func testASavedLinkThatWasRedirectedReportsTheFileThatWasWritten() throws {
+        let january = try file("january.txt", "jan")
+        _ = try file("february.txt", "feb")
+        let current = try link("current.txt", to: "january.txt")
+        let document = try open(current)
+        XCTAssertEqual(document.reportedPath, current.path)
+        try redirect(current, to: "february.txt")
+        try edit(document, to: "jan edited")
+        XCTAssertTrue(app.save(document))
+        XCTAssertEqual(document.reportedPath.map { URL(fileURLWithPath: $0).lastPathComponent }, "january.txt")
+        XCTAssertEqual(try bytes(january), "jan edited")
+    }
+
+    /// Swift strings call these two spellings of é equal; the files differ.
+    func testAnOutsideChangeOfUnicodeSpellingIsSeen() throws {
+        let url = try file("accent.txt", "caf\u{E9}")
+        let document = try open(url)
+        try Data("cafe\u{301}".utf8).write(to: url)
+        app.recheckAllDocumentsForExternalChanges()
+        XCTAssertEqual(Array(document.currentText.utf8), Array("cafe\u{301}".utf8))
+    }
+
+    func testTouchingAFileUnderUnsavedEditsDoesNotAsk() throws {
+        let url = try file("touched.txt", "same")
+        let document = try open(url)
+        try edit(document, to: "mine")
+        try Data("same".utf8).write(to: url)
+        app.askReload = { _, _ in XCTFail("the contents did not change"); return false }
+        app.recheckAllDocumentsForExternalChanges()
+        XCTAssertTrue(app.save(document))
+        XCTAssertEqual(try bytes(url), "mine")
+    }
+
     /// "Attributes unreadable" must not be mistaken for "no such file".
     func testAFileWhoseAttributesAreDeniedIsNotReplaced() throws {
         let url = try file("denied.txt", "old")
@@ -311,7 +398,7 @@ final class FileFidelityTests: XCTestCase {
 
     // MARK: P2-02 mixed line endings
 
-    private static let newerSessionFields = ["eolMixed", "target", "stamp"]
+    private static let newerSessionFields = ["eolMixed", "target", "stamp", "disk"]
 
     /// Saves a session holding a dirty draft, optionally strips the new fields
     /// as an older version would have, changes the disk, and restores it.
@@ -350,12 +437,43 @@ final class FileFidelityTests: XCTestCase {
         let document = try restoredDraft(named: "closed.txt", content: "a\nb\n", legacy: false) {
             try Data(theirs.utf8).write(to: $0)
         }
-        var asked = 0
+        var asked = 0, askedToConvert = 0
         app.askReload = { _, _ in asked += 1; return false }
-        app.confirmMixedEndingsSave = { _ in false }
+        app.confirmMixedEndingsSave = { _ in askedToConvert += 1; return false }
         XCTAssertFalse(app.save(document))
         XCTAssertEqual(asked, 1)
+        XCTAssertEqual(askedToConvert, 1)
         XCTAssertEqual(try bytes(try XCTUnwrap(document.url)), theirs)
+    }
+
+    func testAnOldDraftWithoutFileDetailsAsksBeforeOverwriting() throws {
+        let document = try restoredDraft(named: "old-draft.txt", content: "a\n", legacy: true) {
+            try Data("changed since".utf8).write(to: $0)
+        }
+        var asked = 0
+        app.askReload = { _, _ in asked += 1; return true }
+        _ = app.save(document)
+        XCTAssertEqual(asked, 1)
+        XCTAssertEqual(try bytes(try XCTUnwrap(document.url)), "changed since")
+    }
+
+    /// An older draft must stay tied to the file it was a draft of.
+    func testWhenADraftCannotBeWrittenTheOlderOneKeepsItsOwnFile() throws {
+        let document = try open(file("A.txt", "a"))
+        try edit(document, to: "draft of A")
+        app.saveSession()
+        XCTAssertTrue(app.saveAs(document, to: folder.appendingPathComponent("B.txt")))
+        try edit(document, to: "newer edit of B")
+        let drafts = AppState.supportDirectory.appendingPathComponent("Drafts").path
+        XCTAssertEqual(chmod(drafts, 0o500), 0)
+        defer { chmod(drafts, 0o700) }
+        app.saveSession()
+        let data = try Data(contentsOf: AppState.supportDirectory.appendingPathComponent("session.json"))
+        let session = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let entry = try XCTUnwrap((session["docs"] as? [[String: Any]])?.first { $0["id"] as? String == document.id.uuidString })
+        XCTAssertNotNil(entry["draft"])
+        XCTAssertEqual((entry["path"] as? String).map { URL(fileURLWithPath: $0).lastPathComponent }, "A.txt")
+        XCTAssertEqual((entry["target"] as? String).map { URL(fileURLWithPath: $0).lastPathComponent }, "A.txt")
     }
 
     func testADraftWhoseFolderComesBackCanStillBeSaved() throws {
@@ -500,6 +618,16 @@ final class FileFidelityTests: XCTestCase {
         XCTAssertEqual(editor.text, "LxaayR")
         app.replaceAll()
         XCTAssertTrue(editor.text.hasPrefix("Lx") && editor.text.hasSuffix("yR"), editor.text)
+    }
+
+    func testAnEmptyMatchAtTheEndOfTheDocumentIsReplacedThere() throws {
+        let editor = try scoped("Labc", NSRange(location: 1, length: 3), find: "$", replace: "#")
+        app.findState.options.useRegex = true
+        defer { app.findState.options.useRegex = false }
+        app.findNext()
+        XCTAssertEqual(editor.textView.selectedRange(), NSRange(location: 4, length: 0))
+        app.replaceCurrent()
+        XCTAssertEqual(editor.text, "Labc#")
     }
 
     func testAnEmptiedScopeMatchesNothingEvenForAnEmptyRegex() throws {
