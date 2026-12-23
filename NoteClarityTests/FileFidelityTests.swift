@@ -698,6 +698,37 @@ final class FileFidelityTests: XCTestCase {
         XCTAssertEqual(try bytes(url), "old")
     }
 
+    /// Codex round 7, finding 5.
+    func testOpeningAFileThatWasMovedFollowsIt() throws {
+        let a = try file("before.txt", "one")
+        let document = try open(a)
+        let b = folder.appendingPathComponent("after.txt")
+        try FileManager.default.moveItem(at: a, to: b)
+        app.open(urls: [b])
+        waitUntil { document.url?.lastPathComponent == "after.txt" }
+        XCTAssertEqual(openTabs, 1)
+        try edit(document, to: "two")
+        XCTAssertTrue(app.save(document))
+        XCTAssertEqual(try bytes(b), "two")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: a.path))
+    }
+
+    /// Codex round 7, finding 4.
+    func testCancellingSaveAsLeavesTheDocumentWithItsOwnFile() throws {
+        let a = try file("kept.txt", "a\r\nb\n")
+        let document = try open(a)
+        try edit(document, to: "mine\n")
+        let b = folder.appendingPathComponent("kept-link.txt")
+        try FileManager.default.linkItem(at: a, to: b)
+        app.confirmMixedEndingsSave = { _ in false }
+        XCTAssertFalse(app.saveAs(document, to: b))
+        try FileManager.default.removeItem(at: b)
+        app.confirmMixedEndingsSave = { _ in true }
+        XCTAssertTrue(app.save(document))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: b.path))
+        XCTAssertTrue(try bytes(a).contains("mine"))
+    }
+
     func testAFileSavedPastTheOpenLimitCanBeSavedAgain() throws {
         let url = try file("grown.txt", "abc")
         let document = try open(url)
