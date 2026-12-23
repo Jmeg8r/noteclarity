@@ -52,3 +52,8 @@ stopped run of 140,168), 160,296, 175,341.
 - Findings 8 and 9 are closed by a failure note kept in preferences, not by refusing to act in
   the failing run: that run already installs nothing, and the harm came in the run after it.
 - `PluginInstance.swift` is not touched: its one changed line in PR 28 belongs to the editor work.
+- Codex round 6 (the first on this PR) failed with 6 P2s and no P1. All six are fixed: IDs are
+  also read from damaged text and remembered per folder; a copy under another folder name blocks
+  automatic approval; the failure note names plugins, lives in the profile's preferences and is
+  cleared only by a complete recorded run; a stale record authorises nothing after a failure;
+  runs take turns through a lock file; a copy changed during an update is recorded as edited.

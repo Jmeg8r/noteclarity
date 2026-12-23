@@ -51,9 +51,14 @@ struct BundledPluginSeeder {
         var set: ([String]?) -> Void
 
         static let preferencesKey = "nc.bundledPluginRecordFailed"
+        /// In the profile's own store, so a verification run and the real app
+        /// never read or clear each other's note.
         static let inPreferences = FailureNote(
-            get: { UserDefaults.standard.stringArray(forKey: preferencesKey) },
-            set: { UserDefaults.standard.set($0, forKey: preferencesKey) })
+            get: { AppProfile.defaults.stringArray(forKey: preferencesKey) },
+            set: { names in
+                if let names { AppProfile.defaults.set(names, forKey: preferencesKey) }
+                else { AppProfile.defaults.removeObject(forKey: preferencesKey) }
+            })
     }
     var unrecorded: FailureNote = .inPreferences
     /// Held for a whole run, so two copies of the app take turns.
@@ -62,26 +67,61 @@ struct BundledPluginSeeder {
     /// an edit that lands in that moment.
     var beforeReplacing: (URL) -> Void = { _ in }
 
+    /// A record that could not be written. Kept apart from other errors because
+    /// it decides whether the next run may trust what it finds.
+    private struct RecordNotWritten: LocalizedError {
+        let underlying: Error
+        var errorDescription: String? { underlying.localizedDescription }
+    }
+
     func run() -> [Change] {
         let fm = FileManager.default
+        // One run at a time per Plugins folder: a second copy of the app would
+        // otherwise decide from what the first is about to change.
+        let lock = open(destination.appendingPathComponent(Self.lockName).path, O_CREAT | O_RDWR, 0o644)
+        guard lock >= 0, flock(lock, LOCK_EX) == 0 else {
+            if lock >= 0 { close(lock) }
+            onProblem("Could not check the bundled plugins: the Plugins folder could not be locked.")
+            return []
+        }
+        defer {
+            flock(lock, LOCK_UN)
+            close(lock)
+        }
+        let items: [URL]
+        do {
+            items = try fm.contentsOfDirectory(at: source, includingPropertiesForKeys: nil)
+                .filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true }
+                .sorted { $0.lastPathComponent < $1.lastPathComponent }
+        } catch {
+            // Nothing was looked at, so nothing is concluded and the note stays.
+            onProblem("Could not read the bundled plugins: \(error.localizedDescription)")
+            return []
+        }
         let saved = readRecords()
-        // After a run that could not record what it saw, a copy with no record may
-        // be one the user changed or deleted since, so nothing is assumed about it.
-        let recordIsUnreliable = saved == nil || unrecorded.get() != nil
+        let note = unrecorded.get()
+        // After a run that could not record what it saw, nothing found is taken at
+        // face value: neither a record nor a match with an earlier release says a
+        // copy is still the one the app put there.
+        let trust = Trust(recordIsDamaged: saved == nil, afterFailure: note != nil, seenUnrecorded: Set(note ?? []))
+        func present() -> [String] {
+            items.map(\.lastPathComponent).filter { fm.fileExists(atPath: destination.appendingPathComponent($0).path) }
+        }
+        let presentAtStart = present()
         var records = saved ?? [:]
         var changes: [Change] = []
-        let items = (try? fm.contentsOfDirectory(at: source, includingPropertiesForKeys: nil)) ?? []
-        for item in items.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
-            var isDirectory: ObjCBool = false
-            fm.fileExists(atPath: item.path, isDirectory: &isDirectory)
-            guard isDirectory.boolValue else { continue }
+        var isComplete = true
+        var recordFailed = false
+        for item in items {
             let name = item.lastPathComponent
             do {
-                if let action = try sync(item, name: name, records: &records, recordIsDamaged: recordIsUnreliable) {
+                if let action = try sync(item, name: name, records: &records, trust: trust) {
                     changes.append(Change(directory: destination.appendingPathComponent(name), action: action,
                                           bundledIdentity: Self.identity(of: item)))
                 }
             } catch {
+                isComplete = false
+                if error is RecordNotWritten { recordFailed = true }
                 // A copy that cannot be checked still exists, so deleting it later
                 // must not look like a first run.
                 if records[name] == nil, fm.fileExists(atPath: destination.appendingPathComponent(name).path) {
@@ -91,21 +131,33 @@ struct BundledPluginSeeder {
                 onProblem("Could not check the bundled plugin \(name): \(error.localizedDescription)")
             }
         }
-        do {
-            try writeRecords(records)
-            // Everything seen in this run is now on record.
-            unrecorded.set(nil)
-        } catch {
+        do { try writeRecords(records) } catch {
+            recordFailed = true
             NSLog("[NoteClarity] could not save the bundled plugin record: %@", error.localizedDescription)
             onProblem("Could not record the bundled plugins: \(error.localizedDescription)")
         }
+        if recordFailed {
+            // Which plugins had a copy here that no record describes.
+            unrecorded.set(Set(note ?? []).union(presentAtStart).union(present()).sorted())
+        } else if isComplete {
+            // Every plugin was checked and what was decided is on record.
+            unrecorded.set(nil)
+        }
         return changes
+    }
+
+    private struct Trust {
+        let recordIsDamaged: Bool
+        let afterFailure: Bool
+        /// Bundled plugins that had a copy here while a run could not record.
+        let seenUnrecorded: Set<String>
+        var isUnreliable: Bool { recordIsDamaged || afterFailure }
     }
 
     /// A record is always on disk before a plugin is installed or replaced, so
     /// a later deletion can never look like a first run.
     private func sync(_ item: URL, name: String, records: inout [String: Record],
-                      recordIsDamaged: Bool) throws -> Action? {
+                      trust: Trust) throws -> Action? {
         let fm = FileManager.default
         let target = destination.appendingPathComponent(name)
         let bundled = try Self.digest(of: item)
@@ -113,7 +165,7 @@ struct BundledPluginSeeder {
 
         guard fm.fileExists(atPath: target.path) else {
             guard record == nil else { return nil }   // deleted by the user
-            if recordIsDamaged {
+            if trust.recordIsDamaged || trust.seenUnrecorded.contains(name) {
                 // Cannot tell "deleted" from "never installed"; do not resurrect.
                 records[name] = Record()
                 return nil
@@ -135,8 +187,8 @@ struct BundledPluginSeeder {
         }
         // Once a record exists it alone says which copy is ours: a user may have
         // put an older release back on purpose.
-        let isUntouched = record.map { $0.installed == current }
-            ?? (!recordIsDamaged && earlierReleases[name]?.contains(current) == true)
+        let isUntouched = !trust.isUnreliable
+            && (record.map { $0.installed == current } ?? (earlierReleases[name]?.contains(current) == true))
         if isUntouched {
             let previous = Self.identity(of: target)
             // Claims neither version until the outcome is known: if this pass never
@@ -153,11 +205,16 @@ struct BundledPluginSeeder {
                 records[name] = Record(installed: current)
                 throw error
             }
-            records[name] = swapped ? Record(installed: bundled) : Record(installed: current, declined: bundled)
+            // What was there when the update gave way is someone's edit, not ours.
+            records[name] = swapped ? Record(installed: bundled) : Record(installed: nil, declined: bundled)
             return swapped ? .updated(previousIdentity: previous) : .keptModified
         }
+        if trust.isUnreliable, record?.installed != nil {
+            // The record may name a version the user has gone back to on purpose.
+            records[name] = Record(installed: nil, declined: record?.declined)
+        }
         guard record?.installed != bundled, record?.declined != bundled else { return nil }
-        records[name] = Record(installed: record?.installed, declined: bundled)
+        records[name] = Record(installed: trust.isUnreliable ? nil : record?.installed, declined: bundled)
         return .keptModified
     }
 
@@ -244,8 +301,7 @@ struct BundledPluginSeeder {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         do { try saveRecord(encoder.encode(records), recordURL) } catch {
-            unrecorded.set(unrecorded.get() ?? [])
-            throw error
+            throw RecordNotWritten(underlying: error)
         }
     }
 

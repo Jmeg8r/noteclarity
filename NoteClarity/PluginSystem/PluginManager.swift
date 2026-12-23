@@ -150,7 +150,12 @@ final class PluginManager: ObservableObject {
             let requested = Set(manifest.permissions ?? [])
             switch change.action {
             case .installed:
-                if enabledMap[manifest.id] == nil {
+                if Self.isClaimedElsewhere(manifest.id, besides: change.directory) {
+                    // Not a first install: the folder already held this plugin under
+                    // another name, so switching it on and approving it is the user's call.
+                    NSLog("[NoteClarity] bundled plugin %@ already has a copy in the Plugins folder; it needs approval",
+                          manifest.id)
+                } else if enabledMap[manifest.id] == nil {
                     setEnabledFlag(manifest.id, true)
                     grantStore.setGrant(PluginGrant(permissions: requested, identity: identity), for: manifest.id)
                 } else if let grant = grantStore.grant(for: manifest.id), requested.isSubset(of: grant.permissions) {
@@ -191,12 +196,37 @@ final class PluginManager: ObservableObject {
         }
     }
 
-    /// The ID a manifest names, for one that does not decode as a whole.
+    /// The ID a manifest names, for one that does not decode as a whole: read
+    /// as JSON if it is JSON, else picked out of the text, else the ID this
+    /// folder was last seen with.
     private static func readID(in directory: URL) -> String? {
-        guard let data = try? Data(contentsOf: directory.appendingPathComponent("plugin.json")),
-              let fields = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let id = fields["id"] as? String, PluginPathPolicy.isValidID(id) else { return nil }
-        return id
+        guard let data = try? Data(contentsOf: directory.appendingPathComponent("plugin.json")) else { return nil }
+        if let fields = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           let id = fields["id"] as? String, PluginPathPolicy.isValidID(id) { return id }
+        let text = String(decoding: data, as: UTF8.self)
+        if let match = text.firstMatch(of: /"id"\s*:\s*"([^"\\]*)"/), PluginPathPolicy.isValidID(String(match.1)) {
+            return String(match.1)
+        }
+        return rememberedIDs[directory.lastPathComponent]
+    }
+
+    private static let rememberedIDsKey = "nc.pluginFolderIDs"
+
+    /// The ID each plugin folder was last seen with, so a folder whose manifest
+    /// is later destroyed still holds on to its ID and its stored data.
+    private static var rememberedIDs: [String: String] {
+        get { AppProfile.defaults.dictionary(forKey: rememberedIDsKey) as? [String: String] ?? [:] }
+        set { AppProfile.defaults.set(newValue, forKey: rememberedIDsKey) }
+    }
+
+    /// True if another folder in the Plugins folder names this ID, letter case ignored.
+    private static func isClaimedElsewhere(_ id: String, besides own: URL) -> Bool {
+        let folders = (try? FileManager.default.contentsOfDirectory(
+            at: pluginsDirectory, includingPropertiesForKeys: nil)) ?? []
+        return folders.contains { folder in
+            folder.lastPathComponent != own.lastPathComponent
+                && readID(in: folder)?.lowercased() == id.lowercased()
+        }
     }
 
     /// Internal so tests can scan a scratch Plugins folder without loading anything.
@@ -208,6 +238,7 @@ final class PluginManager: ObservableObject {
         var unreadable: [String] = []
         /// IDs named by manifests that could not be read in full.
         var reservedOnly: [String] = []
+        var seenIDs: [String: String] = [:]
         for item in contents.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
             var isDir: ObjCBool = false
             fm.fileExists(atPath: item.path, isDirectory: &isDir)
@@ -217,11 +248,15 @@ final class PluginManager: ObservableObject {
                 // Only folders that attempt to be plugins are worth surfacing.
                 if fm.fileExists(atPath: item.appendingPathComponent("plugin.json").path) {
                     unreadable.append(item.lastPathComponent)
-                    if let id = Self.readID(in: item) { reservedOnly.append(id.lowercased()) }
+                    if let id = Self.readID(in: item) {
+                        reservedOnly.append(id.lowercased())
+                        seenIDs[item.lastPathComponent] = id
+                    }
                     NSLog("[NoteClarity] plugin manifest unreadable in %@: %@",
                           item.lastPathComponent, error.localizedDescription)
                 }
             case .success(let manifest):
+                if PluginPathPolicy.isValidID(manifest.id) { seenIDs[item.lastPathComponent] = manifest.id }
                 var record = PluginRecord(manifest: manifest, directory: item,
                                           validated: nil, enabled: false,
                                           granted: [], loadError: nil)
@@ -253,6 +288,7 @@ final class PluginManager: ObservableObject {
             found[idx].loadError = "Duplicate plugin ID '\(found[idx].manifest.id)' (letter case is ignored) — not loaded. Remove the extra copy and reload."
         }
 
+        Self.rememberedIDs = seenIDs
         records = found.sorted { $0.manifest.name.localizedCaseInsensitiveCompare($1.manifest.name) == .orderedAscending }
         if !unreadable.isEmpty {
             let names = unreadable.joined(separator: ", ")
