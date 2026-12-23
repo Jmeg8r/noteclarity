@@ -51,7 +51,12 @@ runs the same script in check mode and rejects source/artifact drift.
 On first launch the app copies the three bundled plugins into
 `~/Library/Application Support/NoteClarity/Plugins/` and enables them. The Markdown
 Preview (right panel) and Document Statistics (bottom panel) open automatically;
-JSON Formatter adds commands to the **Plugins** menu.
+JSON Formatter adds commands to the **Plugins** menu. Later launches update copies you
+have not edited, keep the ones you have, and leave deleted ones deleted. To get the
+originals back, quit the app, remove `.bundled-plugins.json` and any edited copies from
+that folder, and reopen it.
+If the app has just said it could not record the bundled plugins, open and quit it once
+more before doing this.
 
 ---
 
@@ -64,7 +69,8 @@ JSON Formatter adds commands to the **Plugins** menu.
 | Highlighting | Rule/regex tokenizers for Plain Text, JSON, Markdown, JavaScript, TypeScript, Python, Swift, XML, HTML, Shell — auto-detected by extension/shebang, overridable per document |
 | Find & Replace | Regex (with `$1…$n` templates), match case, whole word, in-selection scope, next/prev, Find All (multi-select), Replace All with match count |
 | Encodings | UTF-8, UTF-8 BOM, UTF-16 LE/BE (BOM-correct read *and* write), ISO-8859-1 read fallback; convert from the status bar |
-| Line endings | LF / CRLF / CR detect, display, convert (buffer is LF internally; the ending is applied on save) |
+| Line endings | LF / CRLF / CR detect, display, convert (buffer is LF internally; the ending is applied on save). A file that mixes endings shows "Mixed" and asks before a save converts it |
+| Saving | Follows symlinks to the real file and keeps the link, hard links, permissions and extended attributes such as Finder tags. Read-only files are refused, not replaced |
 | Session | Reopens previous tabs, unsaved (draft) buffers, cursor positions, bookmarks, and panel layout on launch; drafts are rewritten crash-safely (no destructive wipe) |
 | File watching | Clean documents auto-reload when their file changes on disk (setting, default on); dirty documents get a Reload / Keep Mine prompt; deleted files keep the buffer with a tab warning badge; File ▸ Reload from Disk |
 | Bookmarks & change bars | Gutter bookmarks — click the gutter or ⌘F2 to toggle, F2/⇧F2 to cycle — plus Notepad++-style changed-line bars (orange = unsaved edit, green = saved) |
@@ -81,6 +87,8 @@ recovery across later launches. Each damaged index gets a unique
 `session.json.corrupt-…` name. If it cannot be read or preserved, automatic
 session writes pause for that run and the app explains why. The editor's
 50 MB limit applies to opening, reloading and restoring on-disk files.
+Saving does not apply it: the file on disk is checked in pieces, so a document
+that grew past the limit can still be saved.
 
 ---
 
@@ -181,9 +189,10 @@ Calls into a capability the manifest didn't request (or the user didn't grant) *
 inside the plugin. Grants are surfaced on first enable and stored **bound to the
 plugin's code identity** (a digest of `plugin.json` + the entry point): if either file
 or the requested permission set changes, the plugin is disabled until you review and
-re-enable it. Manifests are validated before load — IDs are ASCII reverse-DNS style
+re-enable it. The exception is an update the app makes to a bundled plugin you have not
+edited: its approval carries over if it asks for nothing new. Manifests are validated before load — IDs are ASCII reverse-DNS style
 (letters/digits joined by `.`/`-`/`_`), `main` must be a relative path inside the
-plugin folder, `apiVersion` must be supported, and duplicate plugin IDs refuse to load.
+plugin folder, `apiVersion` must be supported, and duplicate plugin IDs (letter case ignored) refuse to load.
 
 | Permission | Gates |
 |---|---|
@@ -202,8 +211,10 @@ Ungated: `ui.showNotification`, `events.on/off`, `console.log`, and
 symlink-resolved).
 
 Panels render the plugin's local HTML and nothing else: without the `network`
-permission all http(s)/websocket subresource loads are blocked, in-panel navigation
-is refused, and clicked `https` links open in the default browser. Bridge messages
+permission all http(s)/websocket subresource loads are blocked and WebRTC and
+WebTransport are unavailable (the panel runs in WebKit's Lockdown Mode, which also
+turns off features such as WebGL). In-panel navigation is refused. An `https` link
+opens in the default browser only after the user confirms the address. Bridge messages
 are accepted only from the panel's own main frame.
 
 ### Lifecycle
@@ -333,8 +344,8 @@ every API group: **Markdown Preview** (panels, events, bridge), **JSON Formatter
 
 - Syntax coloring is regex-based (fast, dependency-free) and intentionally not a full
   parser; token coloring pauses above ~1.5 MB per document.
-- Bundled plugins are granted their manifest permissions at seed time (they ship inside
-  the app); hand-installed plugins always get the permission prompt on first enable.
+- Bundled plugins are granted their manifest permissions when first installed (they ship
+  inside the app), and an update that asks for more needs your approval; hand-installed plugins always get the permission prompt on first enable.
 - The app is unsandboxed so plugins' `fs`/`network` capabilities behave as documented
   (this also rules out Mac App Store distribution — direct download only). The hardened
   runtime is enabled with a single entitlement (`allow-jit`, for the JavaScriptCore
