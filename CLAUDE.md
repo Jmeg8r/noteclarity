@@ -31,8 +31,7 @@ against these bullets, read from `main`'s copy of this file.
   or the loss is reported. The NUL-parity UTF-16 check runs before the strict UTF-8 check.
 - **Plugin grants are bound to the plugin's code.** A grant is stored with the SHA-256
   digest of `plugin.json` and `main.js`; when those bytes change the plugin is disabled
-  until granted again. One exception: when the app itself updates an unedited bundled
-  plugin, the grant moves to the new code if it asks for no new permission.
+  until granted again.
 - **The plugin panel web view stays locked down and fails closed.** Non-persistent data
   store; only the initial local main-frame load is allowed; without the `network`
   permission, network subresources are blocked by a compiled rule list, and if it fails to

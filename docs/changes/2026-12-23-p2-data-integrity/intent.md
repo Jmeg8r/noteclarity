@@ -18,10 +18,8 @@ touches:
   - NoteClarity/Search/Search.swift
   - NoteClarity/Editor/EditorController.swift
   - NoteClarity/UI/StatusBarView.swift
-  - NoteClarity/PluginSystem/BundledPluginSeeder.swift
-  - NoteClarity/PluginSystem/PluginManager.swift
+  - NoteClarity/PluginSystem/PluginInstance.swift
   - NoteClarityTests/FileFidelityTests.swift
-  - NoteClarityTests/PluginInstallTests.swift
   - README.md
 ---
 # Intent: fix the five P2 findings
@@ -38,9 +36,11 @@ the public GitHub repo.
 5. **P2-05** A deleted bundled plugin comes back enabled, and fixes to bundled plugins never
    reach an existing install.
 
+After Codex round 5, items 4 and 5 moved to the change `2026-12-23-p2-plugin-install`. This
+change keeps items 1 to 3.
+
 ## Outcome
-Saving and replacing change only what the user asked for. One plugin cannot reach another's
-data by its choice of ID. Bundled plugins stay deleted, and untouched copies get updates.
+Saving and replacing change only what the user asked for.
 
 ## Out of scope
-The ten P3 findings.
+The ten P3 findings, and the plugin findings P2-04 and P2-05.

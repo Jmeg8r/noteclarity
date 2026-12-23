@@ -68,3 +68,7 @@ findings; with the fixes all 111 tests in the suite pass.
   the write (see spec, "Saving").
 - New behaviour: a document, edited or not, whose path now leads to another file is asked about
   by name; it is no longer reloaded silently.
+- The plugin code, its tests and its README and CLAUDE.md text were removed from this branch
+  after James accepted the reopened evals. `PluginInstance.swift` keeps its one line: plugins are
+  given the path of the file a document is bound to. The lines above that mention plugins
+  describe the work as first planned.

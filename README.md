@@ -51,10 +51,7 @@ runs the same script in check mode and rejects source/artifact drift.
 On first launch the app copies the three bundled plugins into
 `~/Library/Application Support/NoteClarity/Plugins/` and enables them. The Markdown
 Preview (right panel) and Document Statistics (bottom panel) open automatically;
-JSON Formatter adds commands to the **Plugins** menu. Later launches update copies you
-have not edited, keep the ones you have, and leave deleted ones deleted. To get the
-originals back, quit the app, remove `.bundled-plugins.json` and any edited copies from
-that folder, and reopen it.
+JSON Formatter adds commands to the **Plugins** menu.
 
 ---
 
@@ -187,10 +184,9 @@ Calls into a capability the manifest didn't request (or the user didn't grant) *
 inside the plugin. Grants are surfaced on first enable and stored **bound to the
 plugin's code identity** (a digest of `plugin.json` + the entry point): if either file
 or the requested permission set changes, the plugin is disabled until you review and
-re-enable it. The exception is an update the app makes to a bundled plugin you have not
-edited: its approval carries over if it asks for nothing new. Manifests are validated before load — IDs are ASCII reverse-DNS style
+re-enable it. Manifests are validated before load — IDs are ASCII reverse-DNS style
 (letters/digits joined by `.`/`-`/`_`), `main` must be a relative path inside the
-plugin folder, `apiVersion` must be supported, and duplicate plugin IDs (letter case ignored) refuse to load.
+plugin folder, `apiVersion` must be supported, and duplicate plugin IDs refuse to load.
 
 | Permission | Gates |
 |---|---|
@@ -342,8 +338,8 @@ every API group: **Markdown Preview** (panels, events, bridge), **JSON Formatter
 
 - Syntax coloring is regex-based (fast, dependency-free) and intentionally not a full
   parser; token coloring pauses above ~1.5 MB per document.
-- Bundled plugins are granted their manifest permissions when first installed (they ship
-  inside the app), and an update that asks for more needs your approval; hand-installed plugins always get the permission prompt on first enable.
+- Bundled plugins are granted their manifest permissions at seed time (they ship inside
+  the app); hand-installed plugins always get the permission prompt on first enable.
 - The app is unsandboxed so plugins' `fs`/`network` capabilities behave as documented
   (this also rules out Mac App Store distribution — direct download only). The hardened
   runtime is enabled with a single entitlement (`allow-jit`, for the JavaScriptCore
