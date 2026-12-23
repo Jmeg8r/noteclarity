@@ -15,11 +15,12 @@ import JavaScriptCore
 ///
 /// Security boundary (P1-01): the panel renders the plugin's local document and
 /// nothing else. The only navigation ever allowed is the host's own initial
-/// load; user clicks on https links open in the default browser; every other
-/// scheme and all subframe navigation is refused. Unless the plugin holds the
-/// `network` permission, a content rule list additionally blocks http(s)/ws
-/// subresource loads, so `ui.panel` alone can never reach the network. Bridge
-/// messages are accepted only from the main frame's local (file) origin.
+/// load; https links open in the default browser only after the user confirms
+/// (`PanelLinkGate`); every other scheme and all subframe navigation is
+/// refused. Unless the plugin holds the `network` permission, a content rule
+/// list blocks http(s)/ws subresource loads and Lockdown Mode removes WebRTC
+/// and WebTransport. Bridge messages are accepted only from the main frame's
+/// local (file) origin.
 final class PanelController: NSObject, Identifiable {
     let pluginID: String
     let panelID: String
@@ -36,19 +37,27 @@ final class PanelController: NSObject, Identifiable {
     private var outgoingQueue: [String] = []
     var onMessageCallbacks: [JSValue] = []
     weak var instance: PluginInstance?
+    private let linkGate: PanelLinkGate
 
     init(pluginID: String, panelID: String, title: String, location: PanelLocation,
-         html: String, baseURL: URL, instance: PluginInstance?, networkAllowed: Bool) {
+         html: String, baseURL: URL, instance: PluginInstance?, networkAllowed: Bool,
+         linkGate: PanelLinkGate) {
         self.pluginID = pluginID
         self.panelID = panelID
         self.title = title
         self.location = location
         self.instance = instance
+        self.linkGate = linkGate
 
         let configuration = WKWebViewConfiguration()
         // Panels are ephemeral render surfaces — no cookies/local storage
         // shared with (or persisted for) anything else.
         configuration.websiteDataStore = .nonPersistent()
+        if !networkAllowed {
+            // WebRTC and WebTransport are not URL loads, so the rule list never
+            // sees them. Lockdown Mode removes both, in frames and workers too.
+            configuration.defaultWebpagePreferences.isLockdownModeEnabled = true
+        }
         let contentController = WKUserContentController()
         let bridge = """
         window.noteclarity = {
@@ -180,12 +189,12 @@ extension PanelController: WKNavigationDelegate {
             decisionHandler(.allow)
             return
         }
-        // https links leave the panel for the default browser; everything else
+        // https links may leave for the default browser if the user confirms; everything else
         // (http, file, javascript:, custom schemes, subframes) is refused.
         if navigationAction.navigationType == .linkActivated,
            let url = navigationAction.request.url,
            url.scheme?.lowercased() == "https" {
-            NSWorkspace.shared.open(url)
+            linkGate.request(url) { [weak self] in self?.disposed == false }
         }
         decisionHandler(.cancel)
     }
