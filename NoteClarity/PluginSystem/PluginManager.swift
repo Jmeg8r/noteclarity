@@ -115,13 +115,25 @@ final class PluginManager: ObservableObject {
             try? FileManager.default.removeItem(at: copy)
             try? FileManager.default.copyItem(at: contract, to: copy)
         }
-        applySeedChanges(BundledPluginSeeder(source: resourceRoot, destination: Self.pluginsDirectory).run())
+        var seeder = BundledPluginSeeder(source: resourceRoot, destination: Self.pluginsDirectory)
+        seeder.onRecordFailure = { [weak self] error in
+            DispatchQueue.main.async {
+                self?.host?.pluginToast("Could not record installed plugins, so a deleted one may return: \(error.localizedDescription)")
+            }
+        }
+        applySeedChanges(seeder.run())
     }
 
     /// Internal so tests can drive it with a seeder pointed at scratch folders.
     func applySeedChanges(_ changes: [BundledPluginSeeder.Change]) {
         var installed: [String] = [], updated: [String] = [], kept: [String] = []
         for change in changes {
+            if change.action == .keptModified {
+                // An edited copy may not even parse, and still deserves the notice.
+                let name = (try? Self.readManifest(in: change.directory).get())?.name
+                kept.append(name ?? change.directory.lastPathComponent)
+                continue
+            }
             guard case .success(let manifest) = Self.readManifest(in: change.directory),
                   case .success(let validated) = PluginManifestValidator.validate(manifest, directory: change.directory),
                   let identity = PluginIdentity.digest(directory: validated.directory, mainURL: validated.mainURL)
@@ -145,12 +157,12 @@ final class PluginManager: ObservableObject {
                 }
                 updated.append(manifest.name)
             case .keptModified:
-                kept.append(manifest.name)
+                break   // handled above
             }
         }
         for (names, message) in [(installed, "Installed bundled plugins: "),
                                  (updated, "Updated bundled plugins: "),
-                                 (kept, "Newer bundled version available, your edited copy was kept: ")]
+                                 (kept, "The app has a different version; your edited copy was kept: ")]
         where !names.isEmpty {
             DispatchQueue.main.async { [weak self] in
                 self?.host?.pluginToast(message + names.joined(separator: ", "))

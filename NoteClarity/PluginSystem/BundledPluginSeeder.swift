@@ -10,7 +10,8 @@ struct BundledPluginSeeder {
         /// `previousIdentity` is the replaced copy's grant digest, so the caller
         /// can carry a grant over only if it covered exactly that code.
         case updated(previousIdentity: String?)
-        /// A newer version exists but the user's edited copy was left alone.
+        /// The app has a version this copy did not start from, but the copy was
+        /// edited and so was left alone.
         case keptModified
     }
 
@@ -34,11 +35,13 @@ struct BundledPluginSeeder {
     let destination: URL
     /// Digests of copies installed before this record existed.
     var earlierReleases: [String: Set<String>] = Self.releasesBeforeRecords
+    /// Without the record, a later deletion could not be told from a first run.
+    var onRecordFailure: (Error) -> Void = { _ in }
 
     func run() -> [Change] {
         let fm = FileManager.default
-        let before = readRecords()
-        var records = before
+        let saved = readRecords()
+        var records = saved ?? [:]
         var changes: [Change] = []
         let items = (try? fm.contentsOfDirectory(at: source, includingPropertiesForKeys: nil)) ?? []
         for item in items.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
@@ -47,24 +50,29 @@ struct BundledPluginSeeder {
             guard isDirectory.boolValue else { continue }
             let name = item.lastPathComponent
             do {
-                if let action = try sync(item, name: name, record: &records[name]) {
+                if let action = try sync(item, name: name, record: &records[name], recordIsDamaged: saved == nil) {
                     changes.append(Change(directory: destination.appendingPathComponent(name), action: action))
                 }
             } catch {
                 NSLog("[NoteClarity] plugin seed failed for %@: %@", name, error.localizedDescription)
             }
         }
-        if records != before { writeRecords(records) }
+        if records != saved { writeRecords(records) }
         return changes
     }
 
-    private func sync(_ item: URL, name: String, record: inout Record?) throws -> Action? {
+    private func sync(_ item: URL, name: String, record: inout Record?, recordIsDamaged: Bool) throws -> Action? {
         let fm = FileManager.default
         let target = destination.appendingPathComponent(name)
         let bundled = try Self.digest(of: item)
 
         guard fm.fileExists(atPath: target.path) else {
             guard record == nil else { return nil }   // deleted by the user
+            if recordIsDamaged {
+                // Cannot tell "deleted" from "never installed"; do not resurrect.
+                record = Record()
+                return nil
+            }
             try fm.copyItem(at: item, to: target)
             record = Record(installed: bundled)
             return .installed
@@ -75,7 +83,11 @@ struct BundledPluginSeeder {
             record = Record(installed: bundled)
             return nil
         }
-        if current == record?.installed || earlierReleases[name]?.contains(current) == true {
+        // Once a record exists it alone says which copy is ours: a user may have
+        // put an older release back on purpose.
+        let isUntouched = record.map { $0.installed == current }
+            ?? (earlierReleases[name]?.contains(current) == true)
+        if isUntouched {
             let previous = Self.identity(of: target)
             let scratch = try fm.url(for: .itemReplacementDirectory, in: .userDomainMask,
                                      appropriateFor: target, create: true)
@@ -86,7 +98,7 @@ struct BundledPluginSeeder {
             record = Record(installed: bundled)
             return .updated(previousIdentity: previous)
         }
-        guard record?.declined != bundled else { return nil }
+        guard record?.installed != bundled, record?.declined != bundled else { return nil }
         record = Record(installed: record?.installed, declined: bundled)
         return .keptModified
     }
@@ -121,12 +133,13 @@ struct BundledPluginSeeder {
 
     private var recordURL: URL { destination.appendingPathComponent(Self.recordName) }
 
-    private func readRecords() -> [String: Record] {
+    /// nil when a record exists but cannot be read.
+    private func readRecords() -> [String: Record]? {
         guard FileManager.default.fileExists(atPath: recordURL.path) else { return [:] }
         do { return try JSONDecoder().decode([String: Record].self, from: Data(contentsOf: recordURL)) }
         catch {
-            NSLog("[NoteClarity] bundled plugin record unreadable, starting over: %@", error.localizedDescription)
-            return [:]
+            NSLog("[NoteClarity] bundled plugin record unreadable, rebuilding it: %@", error.localizedDescription)
+            return nil
         }
     }
 
@@ -137,24 +150,28 @@ struct BundledPluginSeeder {
             try encoder.encode(records).write(to: recordURL, options: .atomic)
         } catch {
             NSLog("[NoteClarity] could not save the bundled plugin record: %@", error.localizedDescription)
+            onRecordFailure(error)
         }
     }
 
     /// Every version on `main` before the record existed (commits b117e84,
-    /// b0f91fb and fd680bf). Installs from then on are recorded instead.
+    /// b0f91fb, fd680bf and 22f7faa). Installs from then on are recorded instead.
     private static let releasesBeforeRecords: [String: Set<String>] = [
         "com.example.docstats": [
             "e8421d97e9edc26a3712a11392959c2f2b85f09da61eae77a83f1149705beff3",
             "09f110a811dccbeec9c8ffb9c7044cdb1f9924b23745e386dd8b270b1a58ea2f",
             "60b3eca71c4179e65458bb1f2f0695215346003227c68135f162a6dfaa8f7a76",
+            "1c847f23950b9e9bbd71a1195e5e4b58eaf11a6563774e6230c9bf848798b246",
         ],
         "com.example.jsonformatter": [
             "3eee78c2b818daafbeb85082ee8625d83726aa95d4826dfd13be5ded9349e210",
+            "c49d10e86f3b72edffd18856cb7b2a0cf4102f85a99aaea4c66f5d9d13192318",
         ],
         "com.example.markdownpreview": [
             "8e70e86312061767badf927d4cec466aab93fd84af43a6d1085d4ca947f50ce5",
             "7e01c7a26d6cb023bc8f2eb7a11baf038da0671c9cc02de6c23383c3020d9eb3",
             "4dd83ec4148f84021bdfbc788dc95bbec3c79c2631639baa328366fda3f4eb40",
+            "a7d37d31243a25980b75bcd549b06b0d05d56934192b9d1fd4204c2fd0e2a1f5",
         ],
     ]
 }

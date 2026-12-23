@@ -41,3 +41,12 @@ findings; with the fixes all 111 tests in the suite pass.
 - Rejecting uppercase plugin IDs: would break existing plugins that use them.
 - Storing the install record in preferences: emptying the Plugins folder would no longer
   reinstall the bundled plugins.
+
+## Deviations
+- Codex round 1 failed the first version with 2 P1s and 15 P2s. The two P1s were in the new link
+  handling: a redirected link, and `..` after a linked folder, could send a save to another file.
+- Fixed beyond the five findings, because the review graded them P2 on the same paths: plugins
+  heard the old name after Save As, cancelling a quit kept earlier "Don't Save" answers, and Keep
+  Mine cleared the find-in-selection limit.
+- New behaviour: saving a read-only file is refused. Before, it was replaced.
+- `CLAUDE.md` and `README.md` now state the bundled-update exception to the grant rule.

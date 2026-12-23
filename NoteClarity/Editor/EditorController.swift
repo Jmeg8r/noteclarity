@@ -27,8 +27,9 @@ final class EditorController: NSObject {
     private var highlightRequest = 0
 
     var onEdit: (() -> Void)?
-    /// Fires inside the edit pass for every text change, so offsets kept
-    /// elsewhere never go stale between two edits in one run-loop turn.
+    /// Fires inside the edit pass, so offsets kept elsewhere never go stale
+    /// between two edits in one run-loop turn. AppKit may merge several edits
+    /// into one report; `isExact` is true only when the range is a single edit.
     var onTextReplaced: ((_ editedRange: NSRange, _ delta: Int, _ isExact: Bool) -> Void)?
     var onSelectionChange: (() -> Void)?
 
@@ -124,11 +125,15 @@ final class EditorController: NSObject {
         scheduleWordCacheRebuild()
     }
 
+    private var isReplacingExactly = false
+
     /// Undoable replacement routed through the standard NSTextView change pipeline.
     func replaceRangeUndoable(_ range: NSRange, with s: String) {
         let clamped = NSIntersectionRange(range, NSRange(location: 0, length: utf16Length))
         guard textView.shouldChangeText(in: clamped, replacementString: s) else { return }
+        isReplacingExactly = true
         textView.textStorage?.replaceCharacters(in: clamped, with: s)
+        isReplacingExactly = false
         textView.didChangeText()
     }
 
@@ -347,7 +352,7 @@ extension EditorController: NSTextViewDelegate, NSTextStorageDelegate {
                      changeInLength delta: Int) {
         guard editedMask.contains(.editedCharacters) else { return }
         generation += 1
-        onTextReplaced?(editedRange, delta, true)
+        onTextReplaced?(editedRange, delta, isReplacingExactly)
         // Captured synchronously: the flag is only true for the duration of a
         // programmatic set, but the reaction below runs on the next runloop turn.
         let suppressed = suppressEditCallbacks

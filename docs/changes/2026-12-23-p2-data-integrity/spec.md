@@ -27,21 +27,26 @@ chatprd_review_attempts: 0
   per bundled version. An update gains no permission the user had not already granted.
 
 ## Design
-- **Saving** (`FileSaver`): follow links by hand, because Foundation will not follow one whose
-  target is missing. Then write a temporary file, copy the metadata onto it, and rename it into
-  place. A file with more than one hard link is rewritten in place instead.
+- **Saving** (`FileSaver`): each document remembers the file its name pointed to when it was read,
+  and saves go there even if a link is redirected later. The system resolves links, with a
+  fallback for a missing target. Read-only files are refused. Then write a temporary file, copy
+  the metadata onto it, and rename it into place. A file with more than one hard link, or whose
+  metadata cannot be copied, is rewritten in place instead.
 - **Mixed endings**: a flag on the document, set on open, reload and session restore, cleared by
   a save or a menu choice, and stored with session drafts.
 - **Find scope**: the editor reports each edit synchronously, and a pure function moves the scope.
 - **Bundled plugins** (`BundledPluginSeeder`): a record file inside the Plugins folder holds a
   digest of every file in each installed copy. Copies from before the record existed are matched
-  against the digests of the versions that were on `main`.
+  against the digests of the versions that were on `main`. If the record is damaged, missing
+  plugins are assumed deleted.
 
 ## Known limits
-- Rewriting a hard-linked file in place is not crash-safe. A write error restores the old bytes,
-  but a power cut during the write could damage the file.
+- A hard-linked file, or one whose metadata cannot be copied, is rewritten in place, which is
+  not crash-safe. After a write error the app tries to restore the old bytes and says so if that
+  fails too. A power cut during the write could damage the file.
 - The original mix of line endings is not kept after conversion.
-- Undoing a replace at the edge of the scope can leave the restored text outside it.
+- Undo, typing or a merged edit that touches the edge of the scope can leave that text outside
+  it. Undoing a Replace All, or reloading the file, empties the scope until text is selected again.
 - A bundled plugin deleted before this version returns once more; after that, deletion holds.
 - If a plugin is removed and another with the same ID, or a case variant, is approved later, the
   new one finds the old stored data.

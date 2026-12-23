@@ -68,7 +68,7 @@ that folder, and reopen it.
 | Find & Replace | Regex (with `$1…$n` templates), match case, whole word, in-selection scope, next/prev, Find All (multi-select), Replace All with match count |
 | Encodings | UTF-8, UTF-8 BOM, UTF-16 LE/BE (BOM-correct read *and* write), ISO-8859-1 read fallback; convert from the status bar |
 | Line endings | LF / CRLF / CR detect, display, convert (buffer is LF internally; the ending is applied on save). A file that mixes endings shows "Mixed" and asks before a save converts it |
-| Saving | Follows symlinks to the real file and keeps the link, hard links, permissions and extended attributes such as Finder tags |
+| Saving | Follows symlinks to the real file and keeps the link, hard links, permissions and extended attributes such as Finder tags. Read-only files are refused, not replaced |
 | Session | Reopens previous tabs, unsaved (draft) buffers, cursor positions, bookmarks, and panel layout on launch; drafts are rewritten crash-safely (no destructive wipe) |
 | File watching | Clean documents auto-reload when their file changes on disk (setting, default on); dirty documents get a Reload / Keep Mine prompt; deleted files keep the buffer with a tab warning badge; File ▸ Reload from Disk |
 | Bookmarks & change bars | Gutter bookmarks — click the gutter or ⌘F2 to toggle, F2/⇧F2 to cycle — plus Notepad++-style changed-line bars (orange = unsaved edit, green = saved) |
@@ -185,7 +185,8 @@ Calls into a capability the manifest didn't request (or the user didn't grant) *
 inside the plugin. Grants are surfaced on first enable and stored **bound to the
 plugin's code identity** (a digest of `plugin.json` + the entry point): if either file
 or the requested permission set changes, the plugin is disabled until you review and
-re-enable it. Manifests are validated before load — IDs are ASCII reverse-DNS style
+re-enable it. The exception is an update the app makes to a bundled plugin you have not
+edited: its approval carries over if it asks for nothing new. Manifests are validated before load — IDs are ASCII reverse-DNS style
 (letters/digits joined by `.`/`-`/`_`), `main` must be a relative path inside the
 plugin folder, `apiVersion` must be supported, and duplicate plugin IDs (letter case ignored) refuse to load.
 

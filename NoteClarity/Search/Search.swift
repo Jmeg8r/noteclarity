@@ -52,20 +52,21 @@ enum SearchEngine {
         return matches.first { $0.location >= from } ?? matches.first!
     }
 
-    /// Moves a find-in-selection scope along with an edit. Text whose side is
-    /// ambiguous (inserted at an edge, or replacing across one) counts as
-    /// outside, so a replace can fall short of the selection but never leave it.
+    /// Moves a find-in-selection scope along with an edit. Anything ambiguous
+    /// counts as outside, so a replace can fall short of the selection but never
+    /// leave it. A report that touches an edge is ambiguous unless `isExact`:
+    /// it may merge an edit just outside the edge with one just inside.
     static func adjustScope(_ scope: NSRange, editedRange: NSRange, delta: Int, isExact: Bool) -> NSRange {
         let start = scope.location, end = NSMaxRange(scope)
-        let editStart = editedRange.location
-        let oldEditEnd = NSMaxRange(editedRange) - delta
+        let editStart = editedRange.location, newEditEnd = NSMaxRange(editedRange)
+        let oldEditEnd = newEditEnd - delta
         if oldEditEnd <= start { return NSRange(location: start + delta, length: scope.length) }
         if editStart >= end { return scope }
-        if editStart >= start && oldEditEnd <= end {
+        if isExact && editStart >= start && oldEditEnd <= end {
             return NSRange(location: start, length: scope.length + delta)
         }
-        let newStart = editStart < start ? NSMaxRange(editedRange) : start
-        let newEnd = oldEditEnd > end ? editStart : end + delta
+        let newStart = editStart <= start ? newEditEnd : start
+        let newEnd = oldEditEnd >= end ? editStart : end + delta
         return NSRange(location: newStart, length: max(0, newEnd - newStart))
     }
 }
