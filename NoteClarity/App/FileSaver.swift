@@ -176,6 +176,7 @@ enum FileSaver {
     static func write(_ data: Data, to target: URL, expecting expected: FileStamp?,
                       digest: String? = nil, folder: FileIdentity? = nil,
                       copyMetadata: (URL, URL) -> Bool = Self.copyMetadata,
+                      afterStaging: () -> Void = {},
                       duringInPlaceWrite: () -> Void = {}) throws -> FileStamp {
         try requireUnchanged(target, expected)
         guard let expected else { return try create(target, with: data, in: folder) }
@@ -184,7 +185,7 @@ enum FileSaver {
         return expected.links > 1
             ? try overwrite(target, with: data, expecting: expected, digest: digest, duringWrite: duringInPlaceWrite)
             : try replace(target, with: data, expecting: expected, digest: digest, copyMetadata: copyMetadata,
-                          duringInPlaceWrite: duringInPlaceWrite)
+                          afterStaging: afterStaging, duringInPlaceWrite: duringInPlaceWrite)
     }
 
     private static func requireUnchanged(_ target: URL, _ expected: FileStamp?, digest: String? = nil) throws {
@@ -242,9 +243,10 @@ enum FileSaver {
     }
 
     private static func replace(_ target: URL, with data: Data, expecting expected: FileStamp, digest: String?,
-                                copyMetadata: (URL, URL) -> Bool,
+                                copyMetadata: (URL, URL) -> Bool, afterStaging: () -> Void,
                                 duringInPlaceWrite: () -> Void) throws -> FileStamp {
         try withReplacement(for: target, data) { replacement in
+            afterStaging()
             let metadataVersion = try changeTime(of: target)
             guard copyMetadata(target, replacement) else {
                 return try overwrite(target, with: data, expecting: expected, digest: digest,

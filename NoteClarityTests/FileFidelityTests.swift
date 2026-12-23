@@ -396,10 +396,10 @@ final class FileFidelityTests: XCTestCase {
         XCTAssertEqual(try bytes(url), "old")
     }
 
-    private func chmodACL(_ operation: String, _ url: URL) throws -> Int32 {
+    private func chmodACL(_ operation: String, _ url: URL, rule: String = "deny readattr") throws -> Int32 {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/bin/chmod")
-        process.arguments = [operation, "\(NSUserName()) deny readattr", url.path]
+        process.arguments = [operation, "\(NSUserName()) \(rule)", url.path]
         try process.run()
         process.waitUntilExit()
         return process.terminationStatus
@@ -587,6 +587,115 @@ final class FileFidelityTests: XCTestCase {
             try? Data("theirs".utf8).write(to: url)
         }))
         XCTAssertEqual(try bytes(url), "theirs")
+    }
+
+    func testAHardLinkToAnUnopenedFileIsAskedAbout() throws {
+        let a = try file("H.txt", "template")
+        let b = try file("unopened.txt", "template")
+        let document = try open(a)
+        try edit(document, to: "edited H")
+        try FileManager.default.moveItem(at: a, to: folder.appendingPathComponent("H-moved.txt"))
+        try FileManager.default.linkItem(at: b, to: a)
+        var asked = 0
+        app.askReload = { _, _ in asked += 1; return true }
+        XCTAssertFalse(app.save(document))
+        XCTAssertEqual(asked, 1)
+        XCTAssertEqual(try bytes(b), "template")
+    }
+
+    func testACleanDocumentWhosePathBecameAHardLinkIsNotReloadedWithoutAsking() throws {
+        let a = try file("clean-hard.txt", "one")
+        let b = try file("two.txt", "two")
+        let document = try open(a)
+        try FileManager.default.moveItem(at: a, to: folder.appendingPathComponent("clean-hard-moved.txt"))
+        try FileManager.default.linkItem(at: b, to: a)
+        var asked = 0
+        app.askReload = { _, _ in asked += 1; return false }
+        app.recheckAllDocumentsForExternalChanges()
+        XCTAssertEqual(asked, 1)
+        XCTAssertEqual(document.currentText, "one")
+    }
+
+    /// Another program saving a new file over the old one is the ordinary case.
+    func testACleanDocumentStillReloadsAFileReplacedAtItsPath() throws {
+        let a = try file("replaced.txt", "one")
+        let document = try open(a)
+        try Data("two".utf8).write(to: a, options: .atomic)
+        app.askReload = { _, _ in XCTFail("an ordinary replacement needs no question"); return false }
+        app.recheckAllDocumentsForExternalChanges()
+        XCTAssertEqual(document.currentText, "two")
+    }
+
+    func testSaveAsOntoTheDocumentsOwnMovedFileReviewsItFirst() throws {
+        let a = try file("own.txt", "a\nb\n")
+        let document = try open(a)
+        try edit(document, to: "mine\n")
+        let moved = folder.appendingPathComponent("own-moved.txt")
+        try FileManager.default.moveItem(at: a, to: moved)
+        let handle = try FileHandle(forWritingTo: moved)
+        try handle.write(contentsOf: Data("a\r\nb\n".utf8))
+        try handle.close()
+        var askedReload = 0, askedMixed = 0
+        app.askReload = { _, _ in askedReload += 1; return false }
+        app.confirmMixedEndingsSave = { _ in askedMixed += 1; return false }
+        XCTAssertFalse(app.saveAs(document, to: moved))
+        XCTAssertEqual(askedReload, 1)
+        XCTAssertEqual(askedMixed, 1)
+        XCTAssertEqual(try bytes(moved), "a\r\nb\n")
+    }
+
+    func testSaveDoesNotCreateTheFileInAFolderSwappedWhileItAsks() throws {
+        let current = folder.appendingPathComponent("current")
+        try FileManager.default.createDirectory(at: current, withIntermediateDirectories: true)
+        let report = current.appendingPathComponent("report.txt")
+        try Data("old".utf8).write(to: report)
+        let document = try open(report)
+        try edit(document, to: "mine")
+        try Data("theirs".utf8).write(to: report)
+        app.askReload = { _, _ in
+            try? FileManager.default.moveItem(at: current, to: self.folder.appendingPathComponent("current-old"))
+            try? FileManager.default.createDirectory(at: current, withIntermediateDirectories: true)
+            return false
+        }
+        XCTAssertFalse(app.save(document))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: report.path))
+        XCTAssertTrue(document.isDirty)
+    }
+
+    func testAnInPlaceSaveThatDoesNotHoldItsBytesAfterwardsFails() throws {
+        let url = try file("pair.txt", "old")
+        let twin = folder.appendingPathComponent("pair-2.txt")
+        try FileManager.default.linkItem(at: url, to: twin)
+        XCTAssertThrowsError(try FileSaver.write(Data("new".utf8), to: url, expecting: FileStamp.of(url), duringInPlaceWrite: {
+            guard let handle = try? FileHandle(forWritingTo: twin) else { return }
+            try? handle.write(contentsOf: Data("xxx".utf8))
+            try? handle.close()
+        })) { error in
+            guard case FileSaver.SaveError.lost = error else { return XCTFail("\(error)") }
+        }
+    }
+
+    func testAnInPlaceSaveThatCannotBeCheckedAfterwardsCountsAsLost() throws {
+        let inner = folder.appendingPathComponent("inner")
+        try FileManager.default.createDirectory(at: inner, withIntermediateDirectories: true)
+        let url = inner.appendingPathComponent("pair.txt")
+        try Data("old".utf8).write(to: url)
+        try FileManager.default.linkItem(at: url, to: folder.appendingPathComponent("outer-pair.txt"))
+        defer { chmod(inner.path, 0o755) }
+        XCTAssertThrowsError(try FileSaver.write(Data("new".utf8), to: url, expecting: FileStamp.of(url), duringInPlaceWrite: {
+            chmod(inner.path, 0)
+        })) { error in
+            guard case FileSaver.SaveError.lost = error else { return XCTFail("\(error)") }
+        }
+    }
+
+    func testAFileDeniedWritingWhileTheSaveIsStagedIsNotReplaced() throws {
+        let url = try file("staged.txt", "old")
+        defer { _ = try? chmodACL("-a", url, rule: "deny write") }
+        XCTAssertThrowsError(try FileSaver.write(Data("new".utf8), to: url, expecting: FileStamp.of(url), afterStaging: {
+            XCTAssertEqual(try? self.chmodACL("+a", url, rule: "deny write"), 0)
+        }))
+        XCTAssertEqual(try bytes(url), "old")
     }
 
     func testAFileSavedPastTheOpenLimitCanBeSavedAgain() throws {
