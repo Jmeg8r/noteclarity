@@ -1,7 +1,7 @@
 ---
 change: 2026-12-23-p2-plugin-install
-status: draft
-accepted_by:
+status: accepted
+accepted_by: james
 risk: high
 note: written before any code commit on this branch; rows map to spec R1 and R2; E1 finds the red commit by its subject. E2 was E3 of 2026-12-23-p2-data-integrity, which James accepted.
 ---
