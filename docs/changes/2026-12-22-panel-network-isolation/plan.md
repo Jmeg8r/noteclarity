@@ -1,0 +1,40 @@
+---
+change: 2026-12-22-panel-network-isolation
+status: accepted
+track: T2
+intent: ./intent.md
+spec: ./spec.md
+accepted_by: claude
+linear: pending
+---
+# Plan: close the two P1 panel leaks
+
+## Files that change
+- `NoteClarity/PluginSystem/PanelLinkGate.swift` (new)
+- `NoteClarity/PluginSystem/PanelController.swift`, `PluginInstance.swift`
+- `NoteClarityTests/PanelIsolationTests.swift` (new)
+- `README.md` (panel paragraph)
+
+## Order of work
+1. James accepts evals.md.
+2. Red commit, subject starting `test(panels): red`: the tests plus a gate that opens links
+   directly, which is today's behaviour.
+3. Fix commit: Lockdown Mode, the real gate, README. Set `build:` and `touches:`.
+4. Full suite, PR, Codex review, merge.
+
+## Risks
+- The prompt interrupts people who click links in the Markdown preview. That is the cost of R2:
+  WebKit reports scripted and real clicks alike.
+
+## Agent pattern
+none
+
+## Proof
+evals.md. Prototype result, uncommitted: 5 of 8 new tests fail before the fix, all 82 tests
+pass after it.
+
+## Options not taken
+- Deleting the APIs with a user script: leaves WebTransport open in workers.
+- WebKit's private peer-connection preference: private API, and leaves WebTransport open.
+- Opening links only after a real mouse or key event: would break VoiceOver activation.
+- A manifest list of allowed hosts: an API change, and a plugin could still send text there.
