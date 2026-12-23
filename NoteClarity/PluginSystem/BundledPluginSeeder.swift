@@ -18,6 +18,9 @@ struct BundledPluginSeeder {
     struct Change: Equatable {
         let directory: URL
         let action: Action
+        /// Grant digest of the app's own copy. An approval may only be given or
+        /// moved to code that still matches it.
+        let bundledIdentity: String?
     }
 
     private struct Record: Codable, Equatable {
@@ -55,8 +58,9 @@ struct BundledPluginSeeder {
             guard isDirectory.boolValue else { continue }
             let name = item.lastPathComponent
             do {
-                if let action = try sync(item, name: name, record: &records[name], recordIsDamaged: saved == nil) {
-                    changes.append(Change(directory: destination.appendingPathComponent(name), action: action))
+                if let action = try sync(item, name: name, records: &records, recordIsDamaged: saved == nil) {
+                    changes.append(Change(directory: destination.appendingPathComponent(name), action: action,
+                                          bundledIdentity: Self.identity(of: item)))
                 }
             } catch {
                 // A copy that cannot be checked still exists, so deleting it later
@@ -68,30 +72,42 @@ struct BundledPluginSeeder {
                 onProblem("Could not check the bundled plugin \(name): \(error.localizedDescription)")
             }
         }
-        if records != saved { writeRecords(records) }
+        do { try writeRecords(records) } catch {
+            NSLog("[NoteClarity] could not save the bundled plugin record: %@", error.localizedDescription)
+            onProblem("Could not record the bundled plugins: \(error.localizedDescription)")
+        }
         return changes
     }
 
-    private func sync(_ item: URL, name: String, record: inout Record?, recordIsDamaged: Bool) throws -> Action? {
+    /// A record is always on disk before a plugin is installed or replaced, so
+    /// a later deletion can never look like a first run.
+    private func sync(_ item: URL, name: String, records: inout [String: Record],
+                      recordIsDamaged: Bool) throws -> Action? {
         let fm = FileManager.default
         let target = destination.appendingPathComponent(name)
         let bundled = try Self.digest(of: item)
+        let record = records[name]
 
         guard fm.fileExists(atPath: target.path) else {
             guard record == nil else { return nil }   // deleted by the user
             if recordIsDamaged {
                 // Cannot tell "deleted" from "never installed"; do not resurrect.
-                record = Record()
+                records[name] = Record()
                 return nil
             }
-            try withScratchCopy(of: item, beside: target) { copy, _ in try fm.moveItem(at: copy, to: target) }
-            record = Record(installed: bundled)
+            try withScratchCopy(of: item, beside: target) { copy, _ in
+                var planned = records
+                planned[name] = Record(installed: bundled)
+                try writeRecords(planned)
+                try fm.moveItem(at: copy, to: target)
+            }
+            records[name] = Record(installed: bundled)
             return .installed
         }
 
         let current = try Self.digest(of: target)
         if current == bundled {
-            record = Record(installed: bundled)
+            records[name] = Record(installed: bundled)
             return nil
         }
         // Once a record exists it alone says which copy is ours: a user may have
@@ -100,15 +116,17 @@ struct BundledPluginSeeder {
             ?? (!recordIsDamaged && earlierReleases[name]?.contains(current) == true)
         if isUntouched {
             let previous = Self.identity(of: target)
+            records[name] = Record(installed: current)
+            try writeRecords(records)
             let swapped = try withScratchCopy(of: item, beside: target) { copy, scratch in
                 beforeReplacing(target)
                 return try swap(target, for: copy, ifStill: current, scratch: scratch)
             }
-            record = swapped ? Record(installed: bundled) : Record(installed: current, declined: bundled)
+            records[name] = swapped ? Record(installed: bundled) : Record(installed: current, declined: bundled)
             return swapped ? .updated(previousIdentity: previous) : .keptModified
         }
         guard record?.installed != bundled, record?.declined != bundled else { return nil }
-        record = Record(installed: record?.installed, declined: bundled)
+        records[name] = Record(installed: record?.installed, declined: bundled)
         return .keptModified
     }
 
@@ -143,7 +161,10 @@ struct BundledPluginSeeder {
             catch { onProblem("Could not put back your copy of \(target.lastPathComponent). It is in \(previous.path)") }
             throw error
         }
-        try fm.removeItem(at: previous)
+        // The update is live; a leftover copy must not make it look failed.
+        do { try fm.removeItem(at: previous) } catch {
+            NSLog("[NoteClarity] could not delete the replaced plugin at %@: %@", previous.path, error.localizedDescription)
+        }
         return true
     }
 
@@ -187,15 +208,11 @@ struct BundledPluginSeeder {
         }
     }
 
-    private func writeRecords(_ records: [String: Record]) {
-        do {
-            let encoder = JSONEncoder()
-            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-            try saveRecord(encoder.encode(records), recordURL)
-        } catch {
-            NSLog("[NoteClarity] could not save the bundled plugin record: %@", error.localizedDescription)
-            onProblem("Could not record installed plugins, so a deleted one may return: \(error.localizedDescription)")
-        }
+    private func writeRecords(_ records: [String: Record]) throws {
+        guard records != readRecords() else { return }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        try saveRecord(encoder.encode(records), recordURL)
     }
 
     /// Every version on `main` before the record existed (commits b117e84,

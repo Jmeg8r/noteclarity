@@ -1,26 +1,45 @@
+import CryptoKit
 import Foundation
 
 /// What a file looked like at one moment. A different stamp at the same path
-/// means it was edited or swapped for another file since.
+/// means it was edited, relinked, locked or swapped for another file since.
 struct FileStamp: Codable, Equatable {
     let inode: UInt64
     let size: Int64
     let seconds: Int
     let nanoseconds: Int
+    let mode: UInt16
+    let links: UInt16
 
     init(_ info: stat) {
         inode = info.st_ino
         size = info.st_size
         seconds = info.st_mtimespec.tv_sec
         nanoseconds = info.st_mtimespec.tv_nsec
+        mode = info.st_mode
+        links = info.st_nlink
     }
 
-    /// nil only when nothing is there; throws when that cannot be established.
+    /// Describes the entry at a resolved path itself, so a link put there since
+    /// is a change even if it leads to the same file. nil only when nothing is
+    /// there; throws when that cannot be established.
     static func of(_ url: URL) throws -> FileStamp? {
         var info = stat()
-        if stat(url.path, &info) == 0 { return FileStamp(info) }
+        if lstat(url.path, &info) == 0 { return FileStamp(info) }
         guard errno == ENOENT else { throw FileSaver.systemError() }
         return nil
+    }
+}
+
+/// A file's stamp and contents as last read or written. The stamp is the cheap
+/// test for "maybe changed"; the digest says whether the bytes really did.
+struct DiskVersion: Codable, Equatable {
+    let stamp: FileStamp
+    let digest: String
+
+    init(stamp: FileStamp, data: Data) {
+        self.stamp = stamp
+        digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
 }
 
@@ -93,9 +112,7 @@ enum FileSaver {
         guard let expected else { return try create(target, with: data) }
         // Renaming over a read-only file would succeed, so check first.
         guard access(target.path, W_OK) == 0 else { throw SaveError.readOnly(target.lastPathComponent) }
-        var info = stat()
-        guard stat(target.path, &info) == 0 else { throw systemError() }
-        return info.st_nlink > 1
+        return expected.links > 1
             ? try overwrite(target, with: data, expecting: expected)
             : try replace(target, with: data, expecting: expected, copyMetadata: copyMetadata)
     }

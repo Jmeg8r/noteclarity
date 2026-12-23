@@ -297,6 +297,17 @@ final class FileFidelityTests: XCTestCase {
         XCTAssertEqual(try bytes(url), "mine")
     }
 
+    func testReloadFromDiskStillDiscardsEditsWhenTheFileDidNotChange() throws {
+        let document = try open(file("revert.txt", "original"))
+        try edit(document, to: "mine")
+        var asked = 0
+        app.askReload = { _, _ in asked += 1; return true }
+        app.reloadActiveFromDisk()
+        XCTAssertEqual(asked, 1)
+        XCTAssertEqual(document.currentText, "original")
+        XCTAssertFalse(document.isDirty)
+    }
+
     /// "Attributes unreadable" must not be mistaken for "no such file".
     func testAFileWhoseAttributesAreDeniedIsNotReplaced() throws {
         let url = try file("denied.txt", "old")

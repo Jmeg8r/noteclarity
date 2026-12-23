@@ -10,7 +10,7 @@ enum TextFileReader {
     struct Snapshot {
         let data: Data
         let file: URL
-        let stamp: FileStamp
+        let disk: DiskVersion
     }
 
     static func read(_ url: URL, limit: Int = sizeLimit) throws -> Data {
@@ -38,7 +38,7 @@ enum TextFileReader {
             result.append(chunk)
         }
         // `info` predates the read, so a write during it shows up as a change later.
-        return Snapshot(data: result, file: file, stamp: FileStamp(info))
+        return Snapshot(data: result, file: file, disk: DiskVersion(stamp: FileStamp(info), data: result))
     }
 
     private static func tooLarge(_ limit: Int) -> Error {

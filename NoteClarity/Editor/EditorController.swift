@@ -129,7 +129,9 @@ final class EditorController: NSObject {
 
     /// Undoable replacement routed through the standard NSTextView change pipeline.
     func replaceRangeUndoable(_ range: NSRange, with s: String) {
-        let clamped = NSIntersectionRange(range, NSRange(location: 0, length: utf16Length))
+        // Not NSIntersectionRange: it turns an empty range at the end into {0, 0}.
+        let start = min(range.location, utf16Length)
+        let clamped = NSRange(location: start, length: min(range.length, utf16Length - start))
         guard textView.shouldChangeText(in: clamped, replacementString: s) else { return }
         isReplacingExactly = true
         textView.textStorage?.replaceCharacters(in: clamped, with: s)

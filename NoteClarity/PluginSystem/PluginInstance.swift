@@ -324,7 +324,7 @@ final class PluginInstance {
         let getFilePath: @convention(block) () -> Any = { [weak self] in
             guard let self else { return NSNull() }
             guard self.has(.editorRead) else { self.deny(.editorRead); return NSNull() }
-            return self.manager.host?.activeDoc?.url?.path ?? NSNull()
+            return self.manager.host?.activeDoc?.reportedPath ?? NSNull()
         }
         set(editorAPI, "getFilePath", getFilePath)
 

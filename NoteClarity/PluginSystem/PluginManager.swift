@@ -140,6 +140,13 @@ final class PluginManager: ObservableObject {
                       change.directory.lastPathComponent)
                 continue
             }
+            // The folder is open to editors, so it may no longer hold what the app
+            // put there; approval belongs to the app's own copy only.
+            guard identity == change.bundledIdentity else {
+                NSLog("[NoteClarity] bundled plugin %@ was edited during installation; it needs approval",
+                      change.directory.lastPathComponent)
+                continue
+            }
             let requested = Set(manifest.permissions ?? [])
             switch change.action {
             case .installed:
@@ -324,7 +331,7 @@ final class PluginManager: ObservableObject {
             loadInstance(recordKey: recordKey)
             if instances[pluginID] != nil, let doc = host?.activeDoc {
                 emit(.documentOpened, [
-                    "path": doc.url?.path as Any? ?? NSNull(),
+                    "path": doc.reportedPath as Any? ?? NSNull(),
                     "language": doc.language.id,
                     "length": doc.controller?.utf16Length ?? 0,
                 ])

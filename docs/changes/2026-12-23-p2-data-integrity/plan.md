@@ -54,3 +54,6 @@ findings; with the fixes all 111 tests in the suite pass.
   so documents are now bound to the exact file they read (see spec, "One file per document").
 - New behaviour: Save As onto a file open in another tab is refused, and a session holding one
   file under two names is restored as one tab.
+- Codex round 3 failed with 1 P1 and 10 P2s; a first attempt was stopped by the service without a
+  verdict and is not counted. The P1: Save As fixed its destination after its questions, not before.
+- Touching a file, or changing its permissions, no longer asks anything when the bytes are the same.

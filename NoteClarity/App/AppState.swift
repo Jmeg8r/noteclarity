@@ -15,9 +15,9 @@ final class Document: ObservableObject, Identifiable {
     /// The file the buffer belongs to. Watching, reloading and saving all use
     /// this, so a link redirected while the document is open changes nothing.
     private(set) var file: URL?
-    /// `file` as last read, saved or knowingly kept over; any other stamp on
-    /// disk is an outside change the user has not seen.
-    private(set) var diskStamp: FileStamp?
+    /// `file` as last read, saved or knowingly kept over; anything else on disk
+    /// is an outside change the user has not seen. nil when unknown.
+    private(set) var disk: DiskVersion?
     @Published var isDirty = false
     @Published var fileState: DocumentFileState = .onDisk
     @Published var encoding: FileEncoding
@@ -48,8 +48,15 @@ final class Document: ObservableObject, Identifiable {
 
     var currentText: String { controller?.text ?? pendingText }
 
-    /// The path plugins are given.
-    var reportedPath: String? { url?.path }
+    /// The path plugins are given: the opened name, unless it now leads to some
+    /// other file.
+    var reportedPath: String? {
+        guard let url else { return nil }
+        guard let file, let current = try? FileSaver.target(of: url), !FileSaver.isSameFile(file, current) else {
+            return url.path
+        }
+        return file.path
+    }
 
     init(url: URL?, text: String, encoding: FileEncoding, lineEnding: LineEnding, language: Language,
          id: UUID = UUID()) {
@@ -67,9 +74,9 @@ final class Document: ObservableObject, Identifiable {
         }
     }
 
-    func bind(to file: URL?, stamp: FileStamp?) {
+    func bind(to file: URL?, disk: DiskVersion?) {
         self.file = file
-        diskStamp = stamp
+        self.disk = disk
     }
 }
 
@@ -288,7 +295,7 @@ final class AppState: ObservableObject {
         let firstLine = text.prefix(300).components(separatedBy: "\n").first ?? ""
         let language = Language.detect(url: std, firstLine: firstLine)
         let d = Document(url: std, text: text, encoding: decoded.encoding, lineEnding: eol, language: language)
-        d.bind(to: snapshot.file, stamp: snapshot.stamp)
+        d.bind(to: snapshot.file, disk: snapshot.disk)
         d.hasMixedLineEndings = LineEnding.isMixed(in: decoded.text)
 
         // Notepad++ behavior: an untouched lone Untitled tab is replaced by the opened file.
@@ -388,7 +395,16 @@ final class AppState: ObservableObject {
     @discardableResult
     func save(_ document: Document) -> Bool {
         guard let url = document.url else { return saveAs(document) }
-        guard settleOutsideChange(document), write(document, to: url, isSaveAs: false) else { return false }
+        guard settleOutsideChange(document) else { return false }
+        let destination: Destination
+        do {
+            let file = try document.file ?? FileSaver.target(of: url)
+            destination = Destination(file: file, expected: try FileStamp.of(file) == nil ? nil : document.disk?.stamp)
+        } catch {
+            showToast("Save failed: \(error.localizedDescription)")
+            return false
+        }
+        guard write(document, to: destination, as: url) else { return false }
         if let opened = document.file, let current = try? FileSaver.target(of: url),
            !FileSaver.isSameFile(opened, current) {
             showToast("“\(document.displayName)” now points to a different file. Saved to the one you opened: \(opened.path)")
@@ -407,12 +423,20 @@ final class AppState: ObservableObject {
 
     /// The part after the panel, so tests can drive it.
     func saveAs(_ document: Document, to url: URL) -> Bool {
-        if let file = try? FileSaver.target(of: url), let other = openDocument(for: file), other.id != document.id {
+        // Captured now, before any question: this is what the panel confirmed.
+        let destination: Destination
+        do {
+            let file = try FileSaver.target(of: url)
+            destination = Destination(file: file, expected: try FileStamp.of(file))
+        } catch {
+            showToast("Save failed: \(error.localizedDescription)")
+            return false
+        }
+        if let other = openDocument(for: destination.file), other.id != document.id {
             showToast("“\(url.lastPathComponent)” is open in another tab. Close that tab first, or choose another name.")
             return false
         }
-        guard write(document, to: url, isSaveAs: true) else { return false }
-        document.url = url
+        guard write(document, to: destination, as: url) else { return false }
         startWatching(document)   // re-point (or first-arm) the watcher at the new path
         if !document.languageIsManual {
             let detected = Language.detect(url: url, firstLine: "")
@@ -463,14 +487,22 @@ final class AppState: ObservableObject {
     private func settleOutsideChange(_ document: Document) -> Bool {
         // Unbound when its folder was missing at restore; it may be back by now.
         guard let file = document.file ?? document.url.flatMap({ try? FileSaver.target(of: $0) }),
-              let now = try? FileStamp.of(file), now != document.diskStamp else { return true }
+              let now = try? FileStamp.of(file), now != document.disk?.stamp else { return true }
         switch handleExternalChange(document, .modified) {
         case .same, .kept: return true
         case .reloaded, .unresolved: return false
         }
     }
 
-    private func write(_ document: Document, to url: URL, isSaveAs: Bool) -> Bool {
+    /// Where a save goes and what may be replaced there, fixed before the user is
+    /// asked anything so that nothing appearing meanwhile is overwritten.
+    private struct Destination {
+        let file: URL
+        /// nil when nothing was there.
+        let expected: FileStamp?
+    }
+
+    private func write(_ document: Document, to destination: Destination, as url: URL) -> Bool {
         if document.hasMixedLineEndings {
             guard confirmMixedEndingsSave(document) else { return false }
         }
@@ -500,14 +532,9 @@ final class AppState: ObservableObject {
         // re-arm afterwards anyway, and tearing it down first guarantees our
         // own save is never reported as an external change.
         document.fileWatcher?.pauseForOwnWrite()
-        let written: URL
         let stamp: FileStamp
         do {
-            written = try (isSaveAs ? nil : document.file) ?? FileSaver.target(of: url)
-            let present = try FileStamp.of(written)
-            // Save As was confirmed in the panel against what is there now.
-            let expected = isSaveAs || present == nil ? present : document.diskStamp
-            stamp = try FileSaver.write(payload, to: written, expecting: expected)
+            stamp = try FileSaver.write(payload, to: destination.file, expecting: destination.expected)
         } catch {
             if case FileSaver.SaveError.damaged = error {
                 // This buffer may be the only good copy: protect it with a draft.
@@ -524,7 +551,7 @@ final class AppState: ObservableObject {
         document.hasMixedLineEndings = false
         document.fileState = .onDisk
         document.lineMarkers.markSaved()
-        document.bind(to: written, stamp: stamp)
+        document.bind(to: destination.file, disk: DiskVersion(stamp: stamp, data: payload))
         document.fileWatcher?.resumeAfterOwnWrite()
         if document.id == activeID { refreshStatus() }   // repaint orange bars green
         emitDocumentEvent(.documentSaved, document)
@@ -561,7 +588,8 @@ final class AppState: ObservableObject {
     }
 
     @discardableResult
-    private func handleExternalChange(_ document: Document, _ kind: FileWatcher.ChangeKind) -> ExternalChangeOutcome {
+    private func handleExternalChange(_ document: Document, _ kind: FileWatcher.ChangeKind,
+                                      isReloadCommand: Bool = false) -> ExternalChangeOutcome {
         guard !document.isHandlingExternalChange else { return .unresolved }   // kqueue vs didBecomeActive double-fire
         document.isHandlingExternalChange = true
         defer { document.isHandlingExternalChange = false }
@@ -585,6 +613,13 @@ final class AppState: ObservableObject {
                 scheduleSessionSave()
                 return .unresolved
             }
+            // Touched, relinked or re-permissioned, but the same bytes: unsaved edits
+            // are no less valid, so there is nothing to ask.
+            if !isReloadCommand, snapshot.disk.digest == document.disk?.digest {
+                document.fileState = .onDisk
+                document.bind(to: snapshot.file, disk: snapshot.disk)
+                return .same
+            }
             let decoded = FileEncoding.decode(snapshot.data)
             let diskEOL = LineEnding.detect(in: decoded.text, default: document.lineEnding)
             let diskMixed = LineEnding.isMixed(in: decoded.text)
@@ -592,14 +627,15 @@ final class AppState: ObservableObject {
             // Content AND metadata both count as changes (P1-05): an external
             // UTF-8/LF → UTF-16/CRLF conversion with identical visible text
             // must not be silently reversed by the next save.
-            let textChanged = diskText != document.currentText
+            // By bytes: String equality ignores how accents are composed.
+            let textChanged = !diskText.utf8.elementsEqual(document.currentText.utf8)
             let metadataChanged = decoded.encoding != document.encoding
                 || diskEOL != document.lineEnding
                 || diskMixed != document.hasMixedLineEndings
             guard textChanged || metadataChanged else {
-                // Byte-identical resave (build tools love these) — no nag.
+                // The disk caught up with the buffer — no nag.
                 document.fileState = .onDisk
-                document.bind(to: snapshot.file, stamp: snapshot.stamp)
+                document.bind(to: snapshot.file, disk: snapshot.disk)
                 return .same
             }
             let reload = (!document.isDirty && settings.autoReloadCleanDocuments)
@@ -630,9 +666,9 @@ final class AppState: ObservableObject {
                 document.fileState = .onDisk
                 document.isDirty = true
             }
-            // The stamp of what was compared, not of the file now: a change made
+            // The version that was compared, not of the file now: a change made
             // while the question was open must be noticed too.
-            document.bind(to: snapshot.file, stamp: snapshot.stamp)
+            document.bind(to: snapshot.file, disk: snapshot.disk)
             scheduleSessionSave()
             return reload ? .reloaded : .kept
         }
@@ -645,7 +681,9 @@ final class AppState: ObservableObject {
 
     private func reloadAlert(for document: Document, textChanged: Bool) -> Bool {
         let alert = NSAlert()
-        alert.messageText = textChanged
+        alert.messageText = document.disk == nil
+            ? "“\(document.displayName)” may have changed since this draft was made."
+            : textChanged
             ? "“\(document.displayName)” changed on disk."
             : "“\(document.displayName)” changed encoding or line endings on disk."
         alert.informativeText = document.isDirty
@@ -658,7 +696,7 @@ final class AppState: ObservableObject {
 
     func reloadActiveFromDisk() {
         guard let d = activeDocument, d.url != nil else { return }
-        handleExternalChange(d, .modified)
+        handleExternalChange(d, .modified, isReloadCommand: true)
     }
 
     // MARK: Bookmarks
@@ -688,7 +726,7 @@ final class AppState: ObservableObject {
                 if d.fileState != .missing { handleExternalChange(d, .missing) }
                 continue
             }
-            if d.fileState == .missing || (try? FileStamp.of(file)) != d.diskStamp {
+            if d.fileState == .missing || (try? FileStamp.of(file)) != d.disk?.stamp {
                 handleExternalChange(d, .modified)
             }
         }
@@ -791,7 +829,7 @@ final class AppState: ObservableObject {
         if document.id == activeID { refreshSymbols() }
         plugins.emit(.languageChanged, [
             "language": language.id,
-            "path": document.url?.path as Any? ?? NSNull(),
+            "path": document.reportedPath as Any? ?? NSNull(),
         ])
         scheduleSessionSave()
     }
@@ -877,7 +915,7 @@ final class AppState: ObservableObject {
 
     func emitDocumentEvent(_ event: PluginEvent, _ document: Document) {
         plugins.emit(event, [
-            "path": document.url?.path as Any? ?? NSNull(),
+            "path": document.reportedPath as Any? ?? NSNull(),
             "language": document.language.id,
             "length": document.controller?.utf16Length ?? (document.pendingText as NSString).length,
         ])
@@ -896,7 +934,7 @@ final class AppState: ObservableObject {
         /// The file a draft belongs to, which `path` may only link to, and how
         /// it looked then, so a change made while the app was closed is noticed.
         var target: String?
-        var stamp: FileStamp?
+        var disk: DiskVersion?
         var draft: String?
         var cursor: Int
         var encoding: FileEncoding
@@ -924,6 +962,8 @@ final class AppState: ObservableObject {
     private var sessionPersistenceFailing = false
     private var sessionPersistenceBlocked = false
     private let draftBackups = DraftBackups(directory: AppState.draftsDirectory)
+    /// The session entry that goes with each document's draft file on disk.
+    private var draftEntries: [UUID: SessionDoc] = [:]
 
     func saveSession() {
         guard !sessionPersistenceBlocked else { return }
@@ -937,7 +977,7 @@ final class AppState: ObservableObject {
             var entry = SessionDoc(id: d.id,
                                    path: d.url?.path,
                                    target: d.file?.path,
-                                   stamp: d.diskStamp,
+                                   disk: d.disk,
                                    draft: nil,
                                    cursor: d.controller?.caretOffset ?? d.pendingCursor,
                                    encoding: d.encoding,
@@ -953,12 +993,14 @@ final class AppState: ObservableObject {
                 do {
                     try draftBackups.write(text, named: name)
                     entry.draft = name
+                    draftEntries[d.id] = entry
                 } catch {
                     failures.append("draft for \(d.displayName): \(error.localizedDescription)")
-                    if FileManager.default.fileExists(atPath: dest.path) {
-                        // This cycle's write failed; keep referencing the previous
-                        // successful backup rather than orphaning it.
-                        entry.draft = name
+                    if let previous = draftEntries[d.id], FileManager.default.fileExists(atPath: dest.path) {
+                        // This cycle's write failed; keep the previous backup, with the
+                        // file, encoding and endings it was made with. The document may
+                        // have moved to another file since.
+                        entry = previous
                     }
                 }
             }
@@ -1039,10 +1081,12 @@ final class AppState: ObservableObject {
                 document?.hasMixedLineEndings = entry.eolMixed ?? url.flatMap { try? TextFileReader.read($0) }
                     .map { LineEnding.isMixed(in: FileEncoding.decode($0).text) } ?? false
                 if let target = entry.target {
-                    document?.bind(to: URL(fileURLWithPath: target), stamp: entry.stamp)
+                    document?.bind(to: URL(fileURLWithPath: target), disk: entry.disk)
                 } else if let url, let file = try? FileSaver.target(of: url) {
-                    document?.bind(to: file, stamp: (try? FileStamp.of(file)) ?? nil)
+                    // Which version this draft came from is unknown, so ask before saving.
+                    document?.bind(to: file, disk: nil)
                 }
+                if let document { draftEntries[document.id] = entry }
             } else if let path = entry.path {
                 let url = URL(fileURLWithPath: path)
                 guard let snapshot = try? TextFileReader.snapshot(url) else {
@@ -1062,7 +1106,7 @@ final class AppState: ObservableObject {
                                     lineEnding: eol,
                                     language: entry.language ?? Language.detect(url: url, firstLine: firstLine),
                                     id: entry.id ?? UUID())
-                document?.bind(to: snapshot.file, stamp: snapshot.stamp)
+                document?.bind(to: snapshot.file, disk: snapshot.disk)
                 document?.hasMixedLineEndings = LineEnding.isMixed(in: decoded.text)
             } else {
                 document = Document(url: nil, text: "",
@@ -1099,7 +1143,7 @@ final class AppState: ObservableObject {
         if other.isDirty {
             showToast("Two unsaved versions of \(document.displayName) were restored; the second is now an untitled copy.")
             document.url = nil
-            document.bind(to: nil, stamp: nil)
+            document.bind(to: nil, disk: nil)
         } else {
             other.fileWatcher = nil
             documents.removeAll { $0.id == other.id }
