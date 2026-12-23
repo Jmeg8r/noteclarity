@@ -1,7 +1,7 @@
 ---
 change: 2026-12-23-p2-data-integrity
-status: draft
-accepted_by:
+status: accepted
+accepted_by: james
 risk: high
 note: written before any code commit; rows map to spec R1-R5; E1 finds the red commit by its subject
 ---
