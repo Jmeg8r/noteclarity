@@ -20,8 +20,8 @@ linear: pending
    (`git checkout db690ec -- <the files above>`, and the plugin parts of README and CLAUDE.md).
 4. Failing tests for Codex round 5 findings 7, 8 and 9, then the fix:
    - 7: read `id` from the manifest on its own and reserve it before full decoding.
-   - 8 and 9: when the record cannot be written, install over nothing, enable nothing and grant
-     nothing in that run; a copy seen without a record is never treated as a first install.
+   - 8 and 9: note a failed record write in preferences; until a run records again, a missing
+     copy counts as deleted and a differing copy as edited.
 5. Full suite, PR, Codex review, merge.
 
 ## Risks
@@ -49,4 +49,6 @@ stopped run of 140,168), 160,296, 175,341.
   overwritten.
 
 ## Deviations
+- Findings 8 and 9 are closed by a failure note kept in preferences, not by refusing to act in
+  the failing run: that run already installs nothing, and the harm came in the run after it.
 - `PluginInstance.swift` is not touched: its one changed line in PR 28 belongs to the editor work.

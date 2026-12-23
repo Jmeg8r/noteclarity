@@ -191,6 +191,14 @@ final class PluginManager: ObservableObject {
         }
     }
 
+    /// The ID a manifest names, for one that does not decode as a whole.
+    private static func readID(in directory: URL) -> String? {
+        guard let data = try? Data(contentsOf: directory.appendingPathComponent("plugin.json")),
+              let fields = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let id = fields["id"] as? String, PluginPathPolicy.isValidID(id) else { return nil }
+        return id
+    }
+
     /// Internal so tests can scan a scratch Plugins folder without loading anything.
     func scan() {
         let fm = FileManager.default
@@ -198,6 +206,8 @@ final class PluginManager: ObservableObject {
             at: Self.pluginsDirectory, includingPropertiesForKeys: [.isDirectoryKey])) ?? []
         var found: [PluginRecord] = []
         var unreadable: [String] = []
+        /// IDs named by manifests that could not be read in full.
+        var reservedOnly: [String] = []
         for item in contents.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
             var isDir: ObjCBool = false
             fm.fileExists(atPath: item.path, isDirectory: &isDir)
@@ -207,6 +217,7 @@ final class PluginManager: ObservableObject {
                 // Only folders that attempt to be plugins are worth surfacing.
                 if fm.fileExists(atPath: item.appendingPathComponent("plugin.json").path) {
                     unreadable.append(item.lastPathComponent)
+                    if let id = Self.readID(in: item) { reservedOnly.append(id.lowercased()) }
                     NSLog("[NoteClarity] plugin manifest unreadable in %@: %@",
                           item.lastPathComponent, error.localizedDescription)
                 }
@@ -232,8 +243,9 @@ final class PluginManager: ObservableObject {
         // loser's stored grant. Case is ignored because the ID names the storage
         // file, and the default macOS volume treats Foo.json and foo.json as one.
         // A plugin that fails validation still owns its ID and stored data.
-        let duplicated = Dictionary(grouping: found.filter { PluginPathPolicy.isValidID($0.manifest.id) },
-                                    by: { $0.manifest.id.lowercased() }).filter { $1.count > 1 }
+        // So does one whose manifest only gives up its ID.
+        let claims = found.map(\.manifest.id).filter(PluginPathPolicy.isValidID).map { $0.lowercased() } + reservedOnly
+        let duplicated = Dictionary(grouping: claims, by: { $0 }).filter { $1.count > 1 }
         for idx in found.indices
         where found[idx].validated != nil && duplicated[found[idx].manifest.id.lowercased()] != nil {
             found[idx].validated = nil

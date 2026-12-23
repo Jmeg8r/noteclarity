@@ -60,6 +60,9 @@ struct BundledPluginSeeder {
     func run() -> [Change] {
         let fm = FileManager.default
         let saved = readRecords()
+        // After a run that could not record what it saw, a copy with no record may
+        // be one the user changed or deleted since, so nothing is assumed about it.
+        let recordIsUnreliable = saved == nil || recordFailed.get()
         var records = saved ?? [:]
         var changes: [Change] = []
         let items = (try? fm.contentsOfDirectory(at: source, includingPropertiesForKeys: nil)) ?? []
@@ -69,7 +72,7 @@ struct BundledPluginSeeder {
             guard isDirectory.boolValue else { continue }
             let name = item.lastPathComponent
             do {
-                if let action = try sync(item, name: name, records: &records, recordIsDamaged: saved == nil) {
+                if let action = try sync(item, name: name, records: &records, recordIsDamaged: recordIsUnreliable) {
                     changes.append(Change(directory: destination.appendingPathComponent(name), action: action,
                                           bundledIdentity: Self.identity(of: item)))
                 }
@@ -83,7 +86,11 @@ struct BundledPluginSeeder {
                 onProblem("Could not check the bundled plugin \(name): \(error.localizedDescription)")
             }
         }
-        do { try writeRecords(records) } catch {
+        do {
+            try writeRecords(records)
+            // Everything seen in this run is now on record.
+            recordFailed.set(false)
+        } catch {
             NSLog("[NoteClarity] could not save the bundled plugin record: %@", error.localizedDescription)
             onProblem("Could not record the bundled plugins: \(error.localizedDescription)")
         }
@@ -231,7 +238,10 @@ struct BundledPluginSeeder {
         guard records != readRecords() else { return }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        try saveRecord(encoder.encode(records), recordURL)
+        do { try saveRecord(encoder.encode(records), recordURL) } catch {
+            recordFailed.set(true)
+            throw error
+        }
     }
 
     /// Every version on `main` before the record existed (commits b117e84,
