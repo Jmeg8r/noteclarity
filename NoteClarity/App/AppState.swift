@@ -211,9 +211,15 @@ final class AppState: ObservableObject {
     /// Serial so multi-file opens finish in request order.
     private let openQueue = DispatchQueue(label: "nc.file-open", qos: .userInitiated)
 
+    /// A link and its target are one file, so they share one tab.
+    private func openDocument(for url: URL) -> Document? {
+        let file = url.resolvingSymlinksInPath()
+        return documents.first { $0.url?.resolvingSymlinksInPath() == file }
+    }
+
     private func openOne(_ url: URL) {
         let std = url.standardizedFileURL
-        if let existing = documents.first(where: { $0.url?.standardizedFileURL == std }) {
+        if let existing = openDocument(for: std) {
             activate(existing)
             return
         }
@@ -245,7 +251,7 @@ final class AppState: ObservableObject {
 
     private func finishOpen(_ std: URL, _ decoded: FileEncoding.DecodedFile) {
         // A second open of the same file may have raced the background read.
-        if let existing = documents.first(where: { $0.url?.standardizedFileURL == std }) {
+        if let existing = openDocument(for: std) {
             activate(existing)
             return
         }
@@ -260,6 +266,7 @@ final class AppState: ObservableObject {
         let firstLine = text.prefix(300).components(separatedBy: "\n").first ?? ""
         let language = Language.detect(url: std, firstLine: firstLine)
         let d = Document(url: std, text: text, encoding: decoded.encoding, lineEnding: eol, language: language)
+        d.hasMixedLineEndings = LineEnding.isMixed(in: decoded.text)
 
         // Notepad++ behavior: an untouched lone Untitled tab is replaced by the opened file.
         let replaceable = documents.count == 1 ? documents.first : nil
@@ -394,9 +401,23 @@ final class AppState: ObservableObject {
 
     /// Asks before a save rewrites a mixed-ending file in one style.
     /// Replaceable so tests never open a modal.
-    var confirmMixedEndingsSave: (Document) -> Bool = { _ in true }
+    var confirmMixedEndingsSave: (Document) -> Bool = { document in
+        AppState.mixedEndingsAlert(for: document).runModal() == .alertFirstButtonReturn
+    }
+
+    static func mixedEndingsAlert(for document: Document) -> NSAlert {
+        let alert = NSAlert()
+        alert.messageText = "“\(document.displayName)” uses more than one kind of line ending."
+        alert.informativeText = "Saving will change every line to \(document.lineEnding.menuName), including lines you did not edit. To use a different style, cancel and choose one in the status bar."
+        alert.addButton(withTitle: "Convert and Save")
+        alert.addButton(withTitle: "Cancel")
+        return alert
+    }
 
     private func write(_ document: Document, to url: URL) -> Bool {
+        if document.hasMixedLineEndings {
+            guard confirmMixedEndingsSave(document) else { return false }
+        }
         let serialized = document.lineEnding.serialize(document.currentText)
         var encoded = document.encoding.encodeExact(serialized)
         if encoded == nil {
@@ -419,18 +440,19 @@ final class AppState: ObservableObject {
             showToast("Save failed: text could not be encoded as \(document.encoding.displayName).")
             return false
         }
-        // Bracket the atomic write: it replaces the inode, so the watcher must
+        // Bracket the write: it usually replaces the inode, so the watcher must
         // re-arm afterwards anyway, and tearing it down first guarantees our
         // own save is never reported as an external change.
         document.fileWatcher?.pauseForOwnWrite()
         do {
-            try payload.write(to: url, options: .atomic)
+            try FileSaver.write(payload, to: url)
         } catch {
             document.fileWatcher?.resumeAfterOwnWrite()
             showToast("Save failed: \(error.localizedDescription)")
             return false
         }
         document.isDirty = false
+        document.hasMixedLineEndings = false
         document.fileState = .onDisk
         document.lineMarkers.markSaved()
         document.lastKnownModificationDate = Self.modificationDate(of: url)
@@ -489,6 +511,7 @@ final class AppState: ObservableObject {
             }
             let decoded = FileEncoding.decode(data)
             let diskEOL = LineEnding.detect(in: decoded.text, default: document.lineEnding)
+            let diskMixed = LineEnding.isMixed(in: decoded.text)
             let diskText = LineEnding.normalizeToLF(decoded.text)
             // Content AND metadata both count as changes (P1-05): an external
             // UTF-8/LF → UTF-16/CRLF conversion with identical visible text
@@ -496,6 +519,7 @@ final class AppState: ObservableObject {
             let textChanged = diskText != document.currentText
             let metadataChanged = decoded.encoding != document.encoding
                 || diskEOL != document.lineEnding
+                || diskMixed != document.hasMixedLineEndings
             guard textChanged || metadataChanged else {
                 // Byte-identical resave (build tools love these) — no nag.
                 document.fileState = .onDisk
@@ -515,6 +539,7 @@ final class AppState: ObservableObject {
                 // encoding and line endings move together.
                 document.encoding = decoded.encoding
                 document.lineEnding = diskEOL
+                document.hasMixedLineEndings = diskMixed
                 document.isDirty = false
                 document.fileState = .onDisk
                 if decoded.hadDecodingErrors {
@@ -698,8 +723,9 @@ final class AppState: ObservableObject {
     }
 
     func setLineEnding(_ eol: LineEnding) {
-        guard let d = activeDocument, d.lineEnding != eol else { return }
+        guard let d = activeDocument, d.lineEnding != eol || d.hasMixedLineEndings else { return }
         d.lineEnding = eol
+        d.hasMixedLineEndings = false
         d.isDirty = true
         showToast("Line endings set to \(eol.displayName) — applied on save.")
         scheduleSessionSave()
@@ -785,6 +811,7 @@ final class AppState: ObservableObject {
         var cursor: Int
         var encoding: FileEncoding
         var eol: LineEnding
+        var eolMixed: Bool?
         var language: Language?
         var dirty: Bool
         var bookmarks: [Int]?
@@ -823,6 +850,7 @@ final class AppState: ObservableObject {
                                    cursor: d.controller?.caretOffset ?? d.pendingCursor,
                                    encoding: d.encoding,
                                    eol: d.lineEnding,
+                                   eolMixed: d.hasMixedLineEndings ? true : nil,
                                    language: d.languageIsManual ? d.language : nil,
                                    dirty: d.isDirty,
                                    bookmarks: d.lineMarkers.bookmarks.isEmpty
@@ -915,6 +943,7 @@ final class AppState: ObservableObject {
                                     language: entry.language ?? Language.detect(url: url, firstLine: draft.prefix(300).components(separatedBy: "\n").first ?? ""),
                                     id: entry.id ?? UUID())
                 document?.isDirty = true
+                document?.hasMixedLineEndings = entry.eolMixed ?? false
             } else if let path = entry.path {
                 let url = URL(fileURLWithPath: path)
                 guard let data = try? TextFileReader.read(url) else {
@@ -934,6 +963,7 @@ final class AppState: ObservableObject {
                                     lineEnding: eol,
                                     language: entry.language ?? Language.detect(url: url, firstLine: firstLine),
                                     id: entry.id ?? UUID())
+                document?.hasMixedLineEndings = LineEnding.isMixed(in: decoded.text)
             } else {
                 document = Document(url: nil, text: "",
                                     encoding: entry.encoding,

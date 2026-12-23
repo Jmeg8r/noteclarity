@@ -102,7 +102,7 @@ struct StatusBarView: View {
                 Button {
                     app.setLineEnding(eol)
                 } label: {
-                    if app.activeDocument?.lineEnding == eol {
+                    if app.activeDocument?.lineEnding == eol, app.activeDocument?.hasMixedLineEndings != true {
                         Label(eol.menuName, systemImage: "checkmark")
                     } else {
                         Text(eol.menuName)
@@ -110,7 +110,8 @@ struct StatusBarView: View {
                 }
             }
         } label: {
-            Text(app.activeDocument?.lineEnding.displayName ?? "LF")
+            Text(app.activeDocument?.hasMixedLineEndings == true
+                 ? "Mixed" : app.activeDocument?.lineEnding.displayName ?? "LF")
         }
         .menuStyle(.button)
         .buttonStyle(.plain)
