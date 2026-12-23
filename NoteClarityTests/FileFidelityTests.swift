@@ -297,6 +297,83 @@ final class FileFidelityTests: XCTestCase {
         XCTAssertEqual(try bytes(url), "mine")
     }
 
+    /// Same bytes are not the same file: A's name now leads to B.
+    func testANameThatNowLeadsToAnotherFileWithTheSameTextIsNotTakenOver() throws {
+        for otherIsOpen in [true, false] {
+            let a = try file("A-\(otherIsOpen).txt", "template")
+            let b = try file("B-\(otherIsOpen).txt", "template")
+            if otherIsOpen { _ = try open(b) }
+            let document = try open(a)
+            try edit(document, to: "edited A")
+            try FileManager.default.moveItem(at: a, to: folder.appendingPathComponent("moved-\(otherIsOpen).txt"))
+            _ = try link(a.lastPathComponent, to: b.lastPathComponent)
+            var asked = 0
+            app.askReload = { _, _ in asked += 1; return true }
+            XCTAssertFalse(app.save(document))
+            XCTAssertEqual(try bytes(b), "template")
+            XCTAssertEqual(asked, otherIsOpen ? 0 : 1)
+        }
+    }
+
+    /// Sync and restore tools can put back a file's old date.
+    func testAnOutsideEditWithTheSameSizeAndDateIsStillSeen() throws {
+        let url = try file("sync.txt", "a\nb\n")
+        let document = try open(url)
+        try edit(document, to: "mine\n")
+        var before = stat()
+        XCTAssertEqual(stat(url.path, &before), 0)
+        let handle = try FileHandle(forWritingTo: url)
+        try handle.write(contentsOf: Data("a\rb\n".utf8))
+        try handle.close()
+        XCTAssertEqual(utimensat(AT_FDCWD, url.path, [before.st_atimespec, before.st_mtimespec], 0), 0)
+        XCTAssertEqual(try FileStamp.of(url), FileStamp(before), "the stamp alone cannot tell")
+        var asked = 0
+        app.askReload = { _, _ in asked += 1; return false }
+        app.confirmMixedEndingsSave = { _ in false }
+        XCTAssertFalse(app.save(document))
+        XCTAssertEqual(asked, 1)
+        XCTAssertEqual(try bytes(url), "a\rb\n")
+    }
+
+    func testATagAddedWhileTheSaveIsPreparedIsNotLost() throws {
+        let url = try file("tagged.txt", "old")
+        XCTAssertThrowsError(try FileSaver.write(Data("new".utf8), to: url, expecting: FileStamp.of(url)) {
+            let copied = FileSaver.copyMetadata(from: $0, to: $1)
+            XCTAssertEqual(setxattr(url.path, "com.example.tag", "v", 1, 0, 0), 0)
+            return copied
+        })
+        XCTAssertEqual(try bytes(url), "old")
+        XCTAssertEqual(tag(url), "v")
+    }
+
+    func testSaveAsOntoTheSameFileReviewsAnOutsideChangeFirst() throws {
+        let url = try file("own.txt", "a\nb\n")
+        let document = try open(url)
+        try edit(document, to: "mine\n")
+        try Data("x\r\ny\n".utf8).write(to: url)
+        var asked = 0, askedToConvert = 0
+        app.askReload = { _, _ in asked += 1; return false }
+        app.confirmMixedEndingsSave = { _ in askedToConvert += 1; return false }
+        XCTAssertFalse(app.saveAs(document, to: url))
+        XCTAssertEqual(asked, 1)
+        XCTAssertEqual(askedToConvert, 1)
+        XCTAssertEqual(try bytes(url), "x\r\ny\n")
+    }
+
+    func testANameThatNoLongerExistsIsNotReportedToPlugins() throws {
+        let real = try file("real.txt", "text")
+        let links = folder.appendingPathComponent("links")
+        try FileManager.default.createDirectory(at: links, withIntermediateDirectories: true)
+        let link = try link("links/current.txt", to: real.path)
+        let document = try open(link)
+        XCTAssertEqual(document.reportedPath, link.path)
+        try FileManager.default.removeItem(at: links)
+        try edit(document, to: "saved")
+        XCTAssertTrue(app.save(document))
+        XCTAssertEqual(try bytes(real), "saved")
+        XCTAssertEqual(document.reportedPath.map { URL(fileURLWithPath: $0).lastPathComponent }, "real.txt")
+    }
+
     func testReloadFromDiskStillDiscardsEditsWhenTheFileDidNotChange() throws {
         let document = try open(file("revert.txt", "original"))
         try edit(document, to: "mine")
@@ -487,6 +564,28 @@ final class FileFidelityTests: XCTestCase {
         XCTAssertEqual((entry["target"] as? String).map { URL(fileURLWithPath: $0).lastPathComponent }, "A.txt")
     }
 
+    /// The index on disk must never point at a draft it was not written with.
+    func testWhenTheSessionCannotBeSavedItsDraftIsLeftAsItWas() throws {
+        let document = try open(file("A.txt", "a"))
+        try edit(document, to: "draft of A")
+        app.saveSession()
+        XCTAssertTrue(app.saveAs(document, to: folder.appendingPathComponent("B.txt")))
+        try edit(document, to: "newer edit of B")
+        let support = AppState.supportDirectory
+        XCTAssertEqual(chmod(support.path, 0o500), 0)
+        app.saveSession()
+        XCTAssertEqual(chmod(support.path, 0o700), 0)
+        let data = try Data(contentsOf: support.appendingPathComponent("session.json"))
+        let session = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let entry = try XCTUnwrap((session["docs"] as? [[String: Any]])?.first { $0["id"] as? String == document.id.uuidString })
+        XCTAssertEqual((entry["path"] as? String).map { URL(fileURLWithPath: $0).lastPathComponent }, "A.txt")
+        let draft = support.appendingPathComponent("Drafts").appendingPathComponent(try XCTUnwrap(entry["draft"] as? String))
+        XCTAssertEqual(try bytes(draft), "draft of A")
+
+        app.saveSession()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: draft.path), "the replaced draft is cleaned up once it is safe")
+    }
+
     func testADraftWhoseFolderComesBackCanStillBeSaved() throws {
         let away = folder.appendingPathComponent("away"), home = folder.appendingPathComponent("home")
         try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
@@ -629,6 +728,17 @@ final class FileFidelityTests: XCTestCase {
         XCTAssertEqual(editor.text, "LxaayR")
         app.replaceAll()
         XCTAssertTrue(editor.text.hasPrefix("Lx") && editor.text.hasSuffix("yR"), editor.text)
+    }
+
+    func testAReloadThatOnlyChangesLineEndingsAlsoEmptiesTheScope() throws {
+        let editor = try scoped("aa\naa\n", NSRange(location: 0, length: 2), find: "a", replace: "b")
+        let document = try XCTUnwrap(app.activeDocument)
+        try Data("aa\r\naa\r\n".utf8).write(to: try XCTUnwrap(document.url))
+        app.askReload = { _, _ in true }
+        app.recheckAllDocumentsForExternalChanges()
+        XCTAssertEqual(document.lineEnding, .crlf)
+        app.replaceAll()
+        XCTAssertEqual(editor.text, "aa\naa\n")
     }
 
     func testAnEmptyMatchAtTheEndOfTheDocumentIsReplacedThere() throws {

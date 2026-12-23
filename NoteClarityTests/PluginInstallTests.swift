@@ -66,6 +66,16 @@ final class PluginInstallTests: XCTestCase {
         XCTAssertEqual(manager.records.count, 3)
     }
 
+    /// A broken plugin still owns its ID, and its stored data.
+    func testABrokenPluginStillReservesItsID() throws {
+        let broken = try plugin("example.notes", in: installed, folder: "one")
+        try FileManager.default.removeItem(at: broken.appendingPathComponent("main.js"))
+        try plugin("Example.Notes", in: installed, folder: "two")
+        manager.scan()
+        XCTAssertEqual(manager.records.count, 2)
+        XCTAssertEqual(manager.records.filter { $0.validated != nil }.count, 0)
+    }
+
     // MARK: P2-05
 
     func testFirstRunInstallsAndEnables() throws {
@@ -246,6 +256,40 @@ final class PluginInstallTests: XCTestCase {
         XCTAssertEqual(changes.count, 1)
         XCTAssertNotEqual(changes.first?.action, .keptModified)
         XCTAssertEqual(try panel(id), "v2")
+    }
+
+    func testARollbackSurvivesAnUpdateThatCouldNotBeRecorded() throws {
+        let id = uniqueID()
+        try plugin(id, in: source, panel: "v1")
+        _ = seed()
+        try plugin(id, in: source, panel: "v2")
+        var seeder = BundledPluginSeeder(source: source, destination: installed, earlierReleases: [:])
+        var isReplacing = false
+        seeder.beforeReplacing = { _ in isReplacing = true }
+        seeder.saveRecord = {
+            if isReplacing { throw CocoaError(.fileWriteNoPermission) }
+            try $0.write(to: $1, options: .atomic)
+        }
+        _ = seeder.run()
+        XCTAssertEqual(try panel(id), "v2")
+        try plugin(id, in: installed, panel: "v1")
+        _ = seed()
+        XCTAssertEqual(try panel(id), "v1")
+    }
+
+    /// With no record possible, a deleted plugin may return, but never with more
+    /// than the user had last allowed.
+    func testAPluginThatReturnsUnrecordedKeepsItsLastState() throws {
+        let id = uniqueID()
+        try plugin(id, in: source)
+        _ = seed()
+        manager.setEnabled(try XCTUnwrap(manager.records.first).id, false)
+        try FileManager.default.removeItem(at: installed.appendingPathComponent(id))
+        try FileManager.default.removeItem(at: installed.appendingPathComponent(BundledPluginSeeder.recordName))
+        try plugin(id, in: source, permissions: ["storage", "network"])
+        _ = seed()
+        XCTAssertEqual(manager.records.first?.enabled, false)
+        XCTAssertEqual(manager.grantStore.grant(for: id)?.permissions, ["storage"])
     }
 
     func testEditingTheCurrentVersionIsNotReportedAsAnUpdate() throws {
