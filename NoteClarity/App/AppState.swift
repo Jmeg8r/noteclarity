@@ -162,6 +162,11 @@ final class AppState: ObservableObject {
             guard let self, let document else { return }
             self.documentEdited(document)
         }
+        c.onTextReplaced = { [weak self, weak document] range, delta in
+            guard let self, let document, document.id == self.activeID,
+                  let scope = self.findState.scopeRange else { return }
+            self.findState.scopeRange = SearchEngine.adjustScope(scope, editedRange: range, delta: delta)
+        }
         c.onSelectionChange = { [weak self, weak document] in
             guard let self, let document, document.id == self.activeID else { return }
             self.selectionChanged()
