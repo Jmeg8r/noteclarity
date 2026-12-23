@@ -135,6 +135,64 @@ final class PluginInstallTests: XCTestCase {
         return SHA256.hash(data: input).map { String(format: "%02x", $0) }.joined()
     }
 
+    func testAnEditThatMatchesAnOldReleaseIsStillTheUsersEdit() throws {
+        let id = uniqueID()
+        let old = try plugin(id, in: root, folder: "old", panel: "v1")
+        try plugin(id, in: source, panel: "v2")
+        let known = [id: Set([try legacyDigest(old)])]
+        _ = seed(earlier: known)
+        try plugin(id, in: installed, panel: "v1")
+        _ = seed(earlier: known)
+        XCTAssertEqual(try panel(id), "v1")
+    }
+
+    func testADamagedRecordDoesNotBringADeletedPluginBack() throws {
+        let id = uniqueID()
+        try plugin(id, in: source)
+        _ = seed()
+        try FileManager.default.removeItem(at: installed.appendingPathComponent(id))
+        try Data("not json".utf8).write(to: installed.appendingPathComponent(BundledPluginSeeder.recordName))
+        for _ in 0..<2 { XCTAssertEqual(seed(), []) }
+        XCTAssertEqual(manager.records.count, 0)
+    }
+
+    func testEditingTheCurrentVersionIsNotReportedAsAnUpdate() throws {
+        let id = uniqueID()
+        try plugin(id, in: source)
+        _ = seed()
+        try plugin(id, in: installed, panel: "mine")
+        XCTAssertEqual(seed(), [])
+        XCTAssertEqual(try panel(id), "mine")
+    }
+
+    func testTheNoticeAppearsEvenWhenTheEditedManifestIsInvalid() throws {
+        let host = ToastRecorder()
+        manager.host = host
+        let id = uniqueID()
+        try plugin(id, in: source, panel: "v1")
+        _ = seed()
+        try Data("{".utf8).write(to: installed.appendingPathComponent("\(id)/plugin.json"))
+        try plugin(id, in: source, panel: "v2")
+        _ = seed()
+        let drained = expectation(description: "toasts delivered")
+        DispatchQueue.main.async { drained.fulfill() }
+        wait(for: [drained], timeout: 5)
+        XCTAssertTrue(host.toasts.contains { $0.contains("edited") && $0.contains(id) }, "\(host.toasts)")
+    }
+
+    /// These are the copies on `main` when the install record was introduced;
+    /// an untouched one that skips this release must still be recognised.
+    func testTheReleaseTableCoversEveryPluginVersionBeforeTheRecord() {
+        let table = BundledPluginSeeder(source: source, destination: installed).earlierReleases
+        for (name, prefixes) in ["com.example.docstats": ["e8421d97", "09f110a8", "60b3eca7", "1c847f23"],
+                                 "com.example.jsonformatter": ["3eee78c2", "c49d10e8"],
+                                 "com.example.markdownpreview": ["8e70e863", "7e01c7a2", "4dd83ec4", "a7d37d31"]] {
+            for prefix in prefixes {
+                XCTAssertTrue(table[name]?.contains { $0.hasPrefix(prefix) } == true, "\(name) \(prefix)")
+            }
+        }
+    }
+
     func testAnUpdateAskingForMorePermissionsIsNotGrantedThem() throws {
         let id = uniqueID()
         try plugin(id, in: source, panel: "v1")
@@ -152,4 +210,15 @@ final class PluginInstallTests: XCTestCase {
         manager.scan()
         XCTAssertEqual(manager.records.filter { $0.validated != nil }.count, 3)
     }
+}
+
+private final class ToastRecorder: PluginHostContext {
+    var toasts: [String] = []
+    var activeEditor: EditorController? { nil }
+    var activeDoc: Document? { nil }
+    var appVersion: String { "test" }
+    func pluginToast(_ text: String) { toasts.append(text) }
+    func setDocumentLanguage(_ id: String) -> Bool { false }
+    func revealPanel(_ panel: PanelController) {}
+    func panelsChanged() {}
 }

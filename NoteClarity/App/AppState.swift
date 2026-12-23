@@ -162,10 +162,10 @@ final class AppState: ObservableObject {
             guard let self, let document else { return }
             self.documentEdited(document)
         }
-        c.onTextReplaced = { [weak self, weak document] range, delta in
+        c.onTextReplaced = { [weak self, weak document] range, delta, isExact in
             guard let self, let document, document.id == self.activeID,
                   let scope = self.findState.scopeRange else { return }
-            self.findState.scopeRange = SearchEngine.adjustScope(scope, editedRange: range, delta: delta)
+            self.findState.scopeRange = SearchEngine.adjustScope(scope, editedRange: range, delta: delta, isExact: isExact)
         }
         c.onSelectionChange = { [weak self, weak document] in
             guard let self, let document, document.id == self.activeID else { return }
@@ -307,6 +307,10 @@ final class AppState: ObservableObject {
 
     enum SaveChoice { case save, dontSave, cancel }
 
+    /// Modal questions, replaceable so tests never open one.
+    lazy var askSaveBeforeClosing: (Document) -> SaveChoice = { [unowned self] in promptSave(for: $0) }
+    lazy var askReload: (Document, _ textChanged: Bool) -> Bool = { [unowned self] in reloadAlert(for: $0, textChanged: $1) }
+
     func promptSave(for document: Document) -> SaveChoice {
         let alert = NSAlert()
         alert.messageText = "Do you want to save the changes made to “\(document.displayName)”?"
@@ -324,7 +328,7 @@ final class AppState: ObservableObject {
     func requestClose(_ document: Document) {
         if document.isDirty {
             activate(document)
-            switch promptSave(for: document) {
+            switch askSaveBeforeClosing(document) {
             case .save:
                 guard save(document) else { return }
             case .dontSave:
@@ -563,6 +567,10 @@ final class AppState: ObservableObject {
 
     private func promptReload(for document: Document, textChanged: Bool) -> Bool {
         activate(document)
+        return askReload(document, textChanged)
+    }
+
+    private func reloadAlert(for document: Document, textChanged: Bool) -> Bool {
         let alert = NSAlert()
         alert.messageText = textChanged
             ? "“\(document.displayName)” changed on disk."
@@ -600,7 +608,7 @@ final class AppState: ObservableObject {
         c.jump(to: c.lineStarts[target])
     }
 
-    private func recheckAllDocumentsForExternalChanges() {
+    func recheckAllDocumentsForExternalChanges() {
         for d in documents {
             guard let url = d.url else { continue }
             guard FileManager.default.fileExists(atPath: url.path) else {
@@ -911,7 +919,7 @@ final class AppState: ObservableObject {
         }
     }
 
-    private func restoreSession() {
+    func restoreSession() {
         guard FileManager.default.fileExists(atPath: Self.sessionURL.path) else { return }
         guard let data = try? Data(contentsOf: Self.sessionURL) else {
             sessionPersistenceBlocked = true
@@ -1000,7 +1008,7 @@ final class AppState: ObservableObject {
     func handleTermination() -> NSApplication.TerminateReply {
         for d in documents where d.isDirty {
             activate(d)
-            switch promptSave(for: d) {
+            switch askSaveBeforeClosing(d) {
             case .save:
                 guard save(d) else { return .terminateCancel }
             case .dontSave:

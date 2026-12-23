@@ -55,7 +55,7 @@ enum SearchEngine {
     /// Moves a find-in-selection scope along with an edit. Text whose side is
     /// ambiguous (inserted at an edge, or replacing across one) counts as
     /// outside, so a replace can fall short of the selection but never leave it.
-    static func adjustScope(_ scope: NSRange, editedRange: NSRange, delta: Int) -> NSRange {
+    static func adjustScope(_ scope: NSRange, editedRange: NSRange, delta: Int, isExact: Bool) -> NSRange {
         let start = scope.location, end = NSMaxRange(scope)
         let editStart = editedRange.location
         let oldEditEnd = NSMaxRange(editedRange) - delta

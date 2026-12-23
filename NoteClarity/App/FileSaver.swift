@@ -20,7 +20,8 @@ enum FileSaver {
         throw POSIXError(.ELOOP)
     }
 
-    static func write(_ data: Data, to url: URL) throws {
+    static func write(_ data: Data, to url: URL,
+                      copyMetadata: (URL, URL) -> Bool = Self.copyMetadata) throws {
         let target = try target(of: url)
         guard let attributes = try? FileManager.default.attributesOfItem(atPath: target.path) else {
             try data.write(to: target, options: .atomic)
@@ -29,7 +30,7 @@ enum FileSaver {
         if (attributes[.referenceCount] as? Int ?? 1) > 1 {
             try overwrite(target, with: data)
         } else {
-            try replace(target, with: data)
+            try replace(target, with: data, copyMetadata: copyMetadata)
         }
     }
 
@@ -56,14 +57,18 @@ enum FileSaver {
         }
     }
 
-    private static func replace(_ target: URL, with data: Data) throws {
+    static func copyMetadata(from: URL, to: URL) -> Bool {
+        copyfile(from.path, to.path, nil, copyfile_flags_t(COPYFILE_METADATA)) == 0
+    }
+
+    private static func replace(_ target: URL, with data: Data, copyMetadata: (URL, URL) -> Bool) throws {
         let fm = FileManager.default
         let scratch = try fm.url(for: .itemReplacementDirectory, in: .userDomainMask,
                                  appropriateFor: target, create: true)
         defer { try? fm.removeItem(at: scratch) }
         let replacement = scratch.appendingPathComponent(target.lastPathComponent)
         try data.write(to: replacement)
-        if copyfile(target.path, replacement.path, nil, copyfile_flags_t(COPYFILE_METADATA)) != 0 {
+        if !copyMetadata(target, replacement) {
             // Some volumes cannot hold all metadata; the text still has to be saved.
             NSLog("[NoteClarity] could not copy metadata of %@: %s", target.lastPathComponent, strerror(errno))
         }

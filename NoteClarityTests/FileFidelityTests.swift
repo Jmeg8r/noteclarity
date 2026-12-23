@@ -6,15 +6,22 @@ final class FileFidelityTests: XCTestCase {
     private let app = AppState.shared
     private var folder: URL!
     private var originalConfirm: ((Document) -> Bool)!
+    private var originalAskSave: ((Document) -> AppState.SaveChoice)!
+    private var originalAskReload: ((Document, Bool) -> Bool)!
 
     override func setUpWithError() throws {
         folder = FileManager.default.temporaryDirectory.appendingPathComponent("nc-fidelity-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         originalConfirm = app.confirmMixedEndingsSave
+        originalAskSave = app.askSaveBeforeClosing
+        originalAskReload = app.askReload
     }
 
     override func tearDownWithError() throws {
         app.confirmMixedEndingsSave = originalConfirm
+        app.askSaveBeforeClosing = originalAskSave
+        app.askReload = originalAskReload
+        app.setFindInSelection(false)
         for document in app.documents where document.url?.path.contains("nc-fidelity-") == true {
             document.isDirty = false
             app.requestClose(document)
@@ -94,7 +101,7 @@ final class FileFidelityTests: XCTestCase {
         try edit(document, to: "new")
         XCTAssertTrue(app.save(document))
         XCTAssertEqual(try bytes(url), "new")
-        XCTAssertEqual(getxattr(url.path, "com.example.tag", nil, 0, 0, 0), 1)
+        XCTAssertEqual(tag(url), "v")
         let mode = try FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions] as? Int
         XCTAssertEqual(mode, 0o640)
     }
@@ -103,21 +110,160 @@ final class FileFidelityTests: XCTestCase {
         let real = try file("real.txt", "text")
         let link = try link("link.txt", to: "real.txt")
         let document = try open(real)
+        _ = try open(file("other.txt", "other"))
         app.open(urls: [link])
-        RunLoop.main.run(until: Date().addingTimeInterval(0.5))
-        XCTAssertEqual(app.documents.filter { $0.url?.path.contains("nc-fidelity-") == true }.count, 1)
+        waitUntil { self.app.activeDocument?.url?.lastPathComponent != "other.txt" }
         XCTAssertEqual(app.activeDocument?.id, document.id)
+        XCTAssertEqual(openTabs, 2)
+    }
+
+    func testOpeningBothNamesOfAHardLinkedFileGivesOneTab() throws {
+        let first = try file("first.txt", "text")
+        let second = folder.appendingPathComponent("second.txt")
+        try FileManager.default.linkItem(at: first, to: second)
+        let document = try open(first)
+        _ = try open(file("other.txt", "other"))
+        app.open(urls: [second])
+        waitUntil { self.app.activeDocument?.url?.lastPathComponent != "other.txt" }
+        XCTAssertEqual(app.activeDocument?.id, document.id)
+        XCTAssertEqual(openTabs, 2)
+    }
+
+    func testALinkRedirectedWhileOpenStillSavesToTheFileThatWasOpened() throws {
+        let january = try file("january.txt", "jan")
+        let february = try file("february.txt", "feb")
+        let current = try link("current.txt", to: "january.txt")
+        let document = try open(current)
+        try edit(document, to: "jan edited")
+        try FileManager.default.removeItem(at: current)
+        try FileManager.default.createSymbolicLink(atPath: current.path, withDestinationPath: "february.txt")
+        XCTAssertTrue(app.save(document))
+        XCTAssertEqual(try bytes(january), "jan edited")
+        XCTAssertEqual(try bytes(february), "feb")
+    }
+
+    /// `work/sub` is itself a link, so `sub/..` is not `work`.
+    func testARelativeLinkThroughAnotherLinkSavesWhereTheSystemResolvesIt() throws {
+        let fm = FileManager.default
+        for name in ["work", "archive/current"] {
+            try fm.createDirectory(at: folder.appendingPathComponent(name), withIntermediateDirectories: true)
+        }
+        try fm.createSymbolicLink(atPath: folder.appendingPathComponent("work/sub").path,
+                                  withDestinationPath: folder.appendingPathComponent("archive/current").path)
+        let right = try file("archive/notes.txt", "right")
+        let wrong = try file("work/notes.txt", "wrong")
+        let link = try link("work/link.txt", to: "sub/../notes.txt")
+        let document = try open(link)
+        XCTAssertEqual(document.currentText, "right")
+        try edit(document, to: "new")
+        XCTAssertTrue(app.save(document))
+        XCTAssertEqual(try bytes(right), "new")
+        XCTAssertEqual(try bytes(wrong), "wrong")
+
+        try fm.removeItem(at: right)
+        try edit(document, to: "again")
+        XCTAssertTrue(app.save(document))
+        XCTAssertEqual(try? bytes(right), "again")
+        XCTAssertEqual(try bytes(wrong), "wrong")
+    }
+
+    func testAReadOnlyFileIsNotReplaced() throws {
+        let url = try file("locked.txt", "old")
+        XCTAssertEqual(chmod(url.path, 0o444), 0)
+        let document = try open(url)
+        try edit(document, to: "new")
+        XCTAssertFalse(app.save(document))
+        XCTAssertEqual(try bytes(url), "old")
+        XCTAssertTrue(document.isDirty)
+    }
+
+    func testWhenMetadataCannotBeCopiedTheSaveStillKeepsIt() throws {
+        let url = try file("tagged.txt", "old")
+        XCTAssertEqual(setxattr(url.path, "com.example.tag", "v", 1, 0, 0), 0)
+        try FileSaver.write(Data("new".utf8), to: url, copyMetadata: { _, _ in false })
+        XCTAssertEqual(try bytes(url), "new")
+        XCTAssertEqual(tag(url), "v")
+    }
+
+    private func tag(_ url: URL) -> String? {
+        var value = [UInt8](repeating: 0, count: 8)
+        let length = getxattr(url.path, "com.example.tag", &value, value.count, 0, 0)
+        return length < 0 ? nil : String(decoding: value.prefix(length), as: UTF8.self)
+    }
+
+    private var openTabs: Int { app.documents.filter { $0.url?.path.contains("nc-fidelity-") == true }.count }
+
+    private func waitUntil(_ condition: () -> Bool) {
+        let deadline = Date().addingTimeInterval(10)
+        while !condition(), Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
+        XCTAssertTrue(condition(), "timed out")
+    }
+
+    // MARK: Quitting
+
+    func testCancellingQuitKeepsTheEarlierDiscardedDocumentDirty() throws {
+        let first = try open(file("first.txt", "1"))
+        let second = try open(file("second.txt", "2"))
+        try edit(first, to: "1 edited")
+        try edit(second, to: "2 edited")
+        app.askSaveBeforeClosing = { $0.id == first.id ? .dontSave : .cancel }
+        XCTAssertEqual(app.handleTermination(), .terminateCancel)
+        XCTAssertTrue(first.isDirty)
+        XCTAssertTrue(second.isDirty)
     }
 
     // MARK: P2-02 mixed line endings
+
+    /// Saves a session holding a dirty draft of a mixed file, optionally strips
+    /// the new field as an older version would have, and restores it.
+    private func restoredDraft(named name: String, legacy: Bool) throws -> Document {
+        let document = try open(file(name, "a\r\nb\r\nc\nd\n"))
+        try edit(document, to: "a\nb\nc\nd\nedited\n")
+        app.saveSession()
+        let sessionURL = AppState.supportDirectory.appendingPathComponent("session.json")
+        var session = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: sessionURL)) as? [String: Any])
+        var entries = try XCTUnwrap(session["docs"] as? [[String: Any]])
+            .filter { ($0["path"] as? String)?.hasSuffix(name) == true }
+        XCTAssertEqual(entries.count, 1)
+        if legacy { entries[0]["eolMixed"] = nil }
+        session["docs"] = entries
+        session["activeIndex"] = 0
+        try JSONSerialization.data(withJSONObject: session).write(to: sessionURL)
+        document.isDirty = false
+        app.requestClose(document)
+        app.restoreSession()
+        return try XCTUnwrap(app.documents.last { $0.url?.lastPathComponent == name })
+    }
+
+    func testARestoredDraftOfAMixedFileStillAsks() throws {
+        for legacy in [false, true] {
+            let document = try restoredDraft(named: "draft-\(legacy).txt", legacy: legacy)
+            XCTAssertTrue(document.isDirty)
+            XCTAssertTrue(document.hasMixedLineEndings, "legacy: \(legacy)")
+        }
+    }
+
+    func testKeepingMineOverAFileThatBecameMixedAsksBeforeConverting() throws {
+        let url = try file("notes.txt", "a\nb\n")
+        let document = try open(url)
+        try edit(document, to: "mine\n")
+        document.lastKnownModificationDate = nil
+        try Data("a\r\nb\nc\n".utf8).write(to: url)
+        app.askReload = { _, _ in false }
+        app.recheckAllDocumentsForExternalChanges()
+        XCTAssertEqual(document.currentText, "mine\n")
+        XCTAssertTrue(document.hasMixedLineEndings)
+    }
 
     func testDecliningTheMixedEndingsPromptLeavesTheFileUntouched() throws {
         let original = "a\r\nb\r\nc\nd\n"
         let url = try file("mixed.txt", original)
         let document = try open(url)
         XCTAssertTrue(document.hasMixedLineEndings)
-        app.confirmMixedEndingsSave = { _ in false }
+        var asked = 0
+        app.confirmMixedEndingsSave = { _ in asked += 1; return false }
         XCTAssertFalse(app.save(document))
+        XCTAssertEqual(asked, 1)
         XCTAssertEqual(try bytes(url), original)
     }
 
@@ -180,6 +326,45 @@ final class FileFidelityTests: XCTestCase {
         XCTAssertEqual(editor.text, "long long long a")
     }
 
+    func testKeepingMineKeepsTheSelectionRestriction() throws {
+        let editor = try scoped("aa aa", NSRange(location: 0, length: 2), find: "a", replace: "b")
+        let document = try XCTUnwrap(app.activeDocument)
+        document.isDirty = true
+        document.lastKnownModificationDate = nil
+        try Data("changed".utf8).write(to: try XCTUnwrap(document.url))
+        app.askReload = { _, _ in false }
+        app.recheckAllDocumentsForExternalChanges()
+        app.replaceAll()
+        XCTAssertEqual(editor.text, "bb aa")
+    }
+
+    func testAGroupedEditAroundTheSelectionStaysOutsideTheScope() throws {
+        let editor = try scoped("LaaR", NSRange(location: 1, length: 2), find: "[a-z]", replace: "#")
+        app.findState.options.useRegex = true
+        defer { app.findState.options.useRegex = false }
+        let storage = try XCTUnwrap(editor.textView.textStorage)
+        storage.beginEditing()
+        storage.replaceCharacters(in: NSRange(location: 3, length: 0), with: "y")
+        storage.replaceCharacters(in: NSRange(location: 1, length: 0), with: "x")
+        storage.endEditing()
+        XCTAssertEqual(editor.text, "LxaayR")
+        app.replaceAll()
+        XCTAssertTrue(editor.text.hasPrefix("Lx") && editor.text.hasSuffix("yR"), editor.text)
+    }
+
+    func testUndoAndReloadNeverWidenTheScope() throws {
+        let editor = try scoped("aa aa", NSRange(location: 0, length: 2), find: "a", replace: "long")
+        app.replaceAll()
+        XCTAssertEqual(editor.text, "longlong aa")
+        editor.textView.undoManager?.undo()
+        XCTAssertEqual(editor.text, "aa aa")
+        app.replaceAll()
+        XCTAssertTrue(editor.text.hasSuffix(" aa"), editor.text)
+        editor.setTextProgrammatic("aa aa aa")
+        app.replaceAll()
+        XCTAssertEqual(editor.text, "aa aa aa")
+    }
+
     /// Scope is characters 10..<20 throughout.
     func testScopeAdjustmentAtEveryEdge() {
         let cases: [(name: String, edited: NSRange, delta: Int, expected: NSRange)] = [
@@ -195,7 +380,7 @@ final class FileFidelityTests: XCTestCase {
             ("replace 5..<25 with 4", NSRange(location: 5, length: 4), -16, NSRange(location: 9, length: 0)),
         ]
         for c in cases {
-            XCTAssertEqual(SearchEngine.adjustScope(NSRange(location: 10, length: 10), editedRange: c.edited, delta: c.delta),
+            XCTAssertEqual(SearchEngine.adjustScope(NSRange(location: 10, length: 10), editedRange: c.edited, delta: c.delta, isExact: true),
                            c.expected, c.name)
         }
     }
