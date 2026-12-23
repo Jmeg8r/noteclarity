@@ -196,7 +196,7 @@ extension PanelController: WKNavigationDelegate {
            url.scheme?.lowercased() == "https" {
             // After this callback returns: the prompt is modal and WebKit is
             // still waiting for the navigation decision here.
-            DispatchQueue.main.async { [linkGate] in linkGate.request(url) }
+            DispatchQueue.main.async { [linkGate] in linkGate.request(url, isCurrent: { true }) }
         }
         decisionHandler(.cancel)
     }

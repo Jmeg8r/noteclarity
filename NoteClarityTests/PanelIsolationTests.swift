@@ -57,6 +57,7 @@ final class PanelIsolationTests: XCTestCase {
 
     /// Control: the same report finds the API when the plugin holds `network`.
     func testPanelWithNetworkStillHasWebRTC() throws {
+        try XCTSkipIf(WKWebpagePreferences().isLockdownModeEnabled, "system Lockdown Mode removes WebRTC everywhere")
         let report = try value(of: "window.report || ''",
                                in: panel(html: Self.channelReport, networkAllowed: true, gate: refusingGate()))
         XCTAssertTrue(report.contains("RTCPeerConnection"), report)
@@ -94,16 +95,80 @@ final class PanelIsolationTests: XCTestCase {
         XCTAssertEqual(result.opened, [])
     }
 
+    /// Control for the Block test: with Cancel, every scripted click does reach the gate.
+    func testCancelLetsLaterRequestsAskAgain() {
+        XCTAssertEqual(scriptedClick(clicks: 3, answer: .cancel).asked.count, 3)
+    }
+
+    private static let link = URL(string: "https://example.invalid/")!
+
+    private func drainMainQueue() {
+        let drained = expectation(description: "main queue drained")
+        DispatchQueue.main.async { DispatchQueue.main.async { drained.fulfill() } }
+        wait(for: [drained], timeout: Self.loadTimeout)
+    }
+
+    func testRequestsQueuedTogetherAskOnce() {
+        var asked = 0
+        let gate = PanelLinkGate(ask: { _ in asked += 1; return .cancel }, open: { _ in })
+        for _ in 0..<3 { gate.request(Self.link, isCurrent: { true }) }
+        drainMainQueue()
+        XCTAssertEqual(asked, 1)
+        gate.request(Self.link, isCurrent: { true })
+        drainMainQueue()
+        XCTAssertEqual(asked, 2, "a request after the answer may ask again")
+    }
+
     func testRequestDuringAPromptIsDropped() {
         var asked = 0
         var gate: PanelLinkGate!
         gate = PanelLinkGate(ask: { url in
             asked += 1
-            if asked < 3 { gate.request(url) }
+            if asked < 3 { gate.request(url, isCurrent: { true }) }
             return .cancel
         }, open: { _ in })
-        gate.request(URL(string: "https://example.invalid/")!)
+        gate.request(Self.link, isCurrent: { true })
+        drainMainQueue()
         XCTAssertEqual(asked, 1)
+    }
+
+    func testRequestFromADisposedPanelNeverAsks() {
+        var asked = 0
+        let gate = PanelLinkGate(ask: { _ in asked += 1; return .open }, open: { _ in })
+        gate.request(Self.link, isCurrent: { false })
+        drainMainQueue()
+        XCTAssertEqual(asked, 0)
+    }
+
+    func testPanelDisposedDuringThePromptOpensNothing() {
+        var opened = 0
+        var source: PanelController?
+        let answered = expectation(description: "answered")
+        let gate = PanelLinkGate(ask: { _ in source?.teardown(); answered.fulfill(); return .open }, open: { _ in opened += 1 })
+        source = panel(html: """
+        <a id="a" href="https://example.invalid/">x</a><script>setTimeout(() => document.getElementById('a').click(), 200);</script>
+        """, gate: gate)
+        wait(for: [answered], timeout: Self.loadTimeout)
+        drainMainQueue()
+        XCTAssertEqual(opened, 0)
+    }
+
+    func testAddressWithAnUndisplayableHostIsRefused() throws {
+        var asked = 0
+        let gate = PanelLinkGate(ask: { _ in asked += 1; return .open }, open: { _ in })
+        gate.request(try XCTUnwrap(URL(string: "https://" + String(repeating: "a", count: 254) + "/")), isCurrent: { true })
+        drainMainQueue()
+        XCTAssertEqual(asked, 0)
+        gate.request(try XCTUnwrap(URL(string: "https://" + String(repeating: "a", count: 253) + "/")), isCurrent: { true })
+        drainMainQueue()
+        XCTAssertEqual(asked, 1)
+    }
+
+    func testAlertButtonsMapToTheirChoices() {
+        XCTAssertEqual(PanelLinkGate.choice(for: .alertFirstButtonReturn), .cancel)
+        XCTAssertEqual(PanelLinkGate.choice(for: .alertSecondButtonReturn), .open)
+        XCTAssertEqual(PanelLinkGate.choice(for: .alertThirdButtonReturn), .block)
+        XCTAssertEqual(PanelLinkGate.choice(for: .abort), .cancel)
     }
 
     func testPromptShowsRealHostAndBoundsTheURL() {

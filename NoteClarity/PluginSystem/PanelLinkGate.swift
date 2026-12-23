@@ -25,7 +25,7 @@ final class PanelLinkGate {
     }
 
     /// Requests made while a prompt is up are dropped, so script cannot stack prompts.
-    func request(_ url: URL) {
+    func request(_ url: URL, isCurrent: @escaping () -> Bool) {
         guard !blocked, !asking else { return }
         asking = true
         defer { asking = false }
@@ -58,7 +58,11 @@ final class PanelLinkGate {
     }
 
     private static func prompt(for url: URL, pluginName: String, pluginID: String) -> Choice {
-        switch makeAlert(for: url, pluginName: pluginName, pluginID: pluginID).runModal() {
+        choice(for: makeAlert(for: url, pluginName: pluginName, pluginID: pluginID).runModal())
+    }
+
+    static func choice(for response: NSApplication.ModalResponse) -> Choice {
+        switch response {
         case .alertSecondButtonReturn: return .open
         case .alertThirdButtonReturn: return .block
         default: return .cancel
