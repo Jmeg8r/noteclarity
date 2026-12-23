@@ -471,6 +471,137 @@ final class FileFidelityTests: XCTestCase {
         XCTAssertTrue(condition(), "timed out")
     }
 
+    // MARK: What a save checked is what it writes
+
+    /// Writes other bytes of the same length and puts the old dates back.
+    private func editKeepingSizeAndDate(_ url: URL, to text: String) throws {
+        var before = stat()
+        XCTAssertEqual(stat(url.path, &before), 0)
+        XCTAssertEqual(Int(before.st_size), text.utf8.count)
+        let handle = try FileHandle(forWritingTo: url)
+        try handle.write(contentsOf: Data(text.utf8))
+        try handle.close()
+        XCTAssertEqual(utimensat(AT_FDCWD, url.path, [before.st_atimespec, before.st_mtimespec], 0), 0)
+    }
+
+    func testAHardLinkToAFileOpenInAnotherTabIsNotTakenOver() throws {
+        let a = try file("A.txt", "template")
+        let b = try file("B.txt", "template")
+        let other = try open(b)
+        let document = try open(a)
+        try edit(document, to: "edited A")
+        try FileManager.default.moveItem(at: a, to: folder.appendingPathComponent("moved.txt"))
+        try FileManager.default.linkItem(at: b, to: a)
+        var asked = 0
+        app.askReload = { _, _ in asked += 1; return false }
+        XCTAssertFalse(app.save(document))
+        XCTAssertEqual(try bytes(b), "template")
+        XCTAssertEqual(other.currentText, "template")
+        XCTAssertEqual(asked, 0)
+        XCTAssertTrue(document.isDirty)
+    }
+
+    func testACleanDocumentIsNotSwitchedToAnotherFileWithoutAsking() throws {
+        let a = try file("clean.txt", "one")
+        _ = try file("elsewhere.txt", "two")
+        let document = try open(a)
+        try FileManager.default.moveItem(at: a, to: folder.appendingPathComponent("clean-moved.txt"))
+        _ = try link("clean.txt", to: "elsewhere.txt")
+        XCTAssertTrue(app.settings.autoReloadCleanDocuments)
+        XCTAssertFalse(document.isDirty)
+        var asked = 0
+        app.askReload = { _, _ in asked += 1; return true }
+        XCTAssertFalse(app.save(document))
+        XCTAssertEqual(asked, 1)
+    }
+
+    func testTheQuestionAboutADifferentFileNamesIt() throws {
+        let document = try open(file("named.txt", "one"))
+        let elsewhere = URL(fileURLWithPath: "/tmp/elsewhere/other.txt")
+        let alert = AppState.reloadAlert(for: document, textChanged: true, leadsTo: elsewhere)
+        XCTAssertTrue((alert.messageText + alert.informativeText).contains(elsewhere.path))
+    }
+
+    func testAnOutsideEditMadeWhileTheSaveAsksIsNotOverwritten() throws {
+        let url = try file("asked.txt", "a\r\nb\n")
+        let document = try open(url)
+        try edit(document, to: "mine\n")
+        app.confirmMixedEndingsSave = { _ in
+            try? self.editKeepingSizeAndDate(url, to: "x\r\ny\n")
+            return true
+        }
+        XCTAssertFalse(app.save(document))
+        XCTAssertEqual(try bytes(url), "x\r\ny\n")
+        XCTAssertTrue(document.isDirty)
+    }
+
+    func testSaveAsDoesNotOverwriteAnEditMadeToItsDestinationWhileItAsks() throws {
+        let document = try open(file("mixed-source.txt", "a\r\nb\n"))
+        let existing = try file("chosen.txt", "older")
+        app.confirmMixedEndingsSave = { _ in
+            try? self.editKeepingSizeAndDate(existing, to: "newer")
+            return true
+        }
+        XCTAssertFalse(app.saveAs(document, to: existing))
+        XCTAssertEqual(try bytes(existing), "newer")
+        XCTAssertEqual(document.url?.lastPathComponent, "mixed-source.txt")
+    }
+
+    func testSaveAsOntoTheOwnFileOfADraftWhoseFolderCameBackAsksFirst() throws {
+        let away = folder.appendingPathComponent("gone"), home = folder.appendingPathComponent("back")
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        let document = try restoredDraft(named: "back/note.txt", legacy: true) { _ in
+            try FileManager.default.moveItem(at: home, to: away)
+        }
+        try FileManager.default.moveItem(at: away, to: home)
+        let note = home.appendingPathComponent("note.txt")
+        var askedReload = 0, askedMixed = 0
+        app.askReload = { _, _ in askedReload += 1; return false }
+        app.confirmMixedEndingsSave = { _ in askedMixed += 1; return false }
+        XCTAssertFalse(app.saveAs(document, to: note))
+        XCTAssertEqual(askedReload, 1)
+        XCTAssertEqual(askedMixed, 1)
+        XCTAssertEqual(try bytes(note), "a\r\nb\r\nc\nd\n")
+    }
+
+    func testANewFileIsNotCreatedInAFolderSwappedWhileTheSaveAsks() throws {
+        let document = try open(file("private.txt", "a\r\nb\n"))
+        let export = folder.appendingPathComponent("export"), shared = folder.appendingPathComponent("shared")
+        try FileManager.default.createDirectory(at: export, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: shared, withIntermediateDirectories: true)
+        app.confirmMixedEndingsSave = { _ in
+            try? FileManager.default.moveItem(at: export, to: self.folder.appendingPathComponent("export-old"))
+            try? FileManager.default.createSymbolicLink(atPath: export.path, withDestinationPath: "shared")
+            return true
+        }
+        XCTAssertFalse(app.saveAs(document, to: export.appendingPathComponent("report.txt")))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: shared.appendingPathComponent("report.txt").path))
+        XCTAssertEqual(document.url?.lastPathComponent, "private.txt")
+    }
+
+    func testAnInPlaceSaveWhoseFileWasReplacedMeanwhileFails() throws {
+        let url = try file("twin.txt", "old")
+        try FileManager.default.linkItem(at: url, to: folder.appendingPathComponent("twin-2.txt"))
+        XCTAssertThrowsError(try FileSaver.write(Data("new".utf8), to: url, expecting: FileStamp.of(url), duringInPlaceWrite: {
+            try? FileManager.default.removeItem(at: url)
+            try? Data("theirs".utf8).write(to: url)
+        }))
+        XCTAssertEqual(try bytes(url), "theirs")
+    }
+
+    func testAFileSavedPastTheOpenLimitCanBeSavedAgain() throws {
+        let url = try file("grown.txt", "abc")
+        let document = try open(url)
+        let limit = TextFileReader.sizeLimit
+        TextFileReader.sizeLimit = 4
+        defer { TextFileReader.sizeLimit = limit }
+        try edit(document, to: "abcdefgh")
+        XCTAssertTrue(app.save(document))
+        try edit(document, to: "abcdefghi")
+        XCTAssertTrue(app.save(document))
+        XCTAssertEqual(try bytes(url), "abcdefghi")
+    }
+
     // MARK: Quitting
 
     func testCancellingQuitKeepsTheEarlierDiscardedDocumentDirty() throws {

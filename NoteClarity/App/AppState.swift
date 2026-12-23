@@ -708,6 +708,10 @@ final class AppState: ObservableObject {
     }
 
     private func reloadAlert(for document: Document, textChanged: Bool) -> Bool {
+        Self.reloadAlert(for: document, textChanged: textChanged, leadsTo: nil).runModal() == .alertFirstButtonReturn
+    }
+
+    static func reloadAlert(for document: Document, textChanged: Bool, leadsTo other: URL?) -> NSAlert {
         let alert = NSAlert()
         alert.messageText = document.disk == nil
             ? "“\(document.displayName)” may have changed since this draft was made."
@@ -719,7 +723,7 @@ final class AppState: ObservableObject {
             : "Reload to match the file on disk, or keep the current buffer."
         alert.addButton(withTitle: "Reload")
         alert.addButton(withTitle: "Keep Mine")
-        return alert.runModal() == .alertFirstButtonReturn
+        return alert
     }
 
     func reloadActiveFromDisk() {

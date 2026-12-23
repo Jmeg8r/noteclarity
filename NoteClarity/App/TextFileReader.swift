@@ -4,7 +4,8 @@ import Darwin
 /// A single bounded read contract for open, reload and session restoration.
 /// O_NONBLOCK also prevents an accidentally opened FIFO from hanging the app.
 enum TextFileReader {
-    static let sizeLimit = 50_000_000
+    /// Variable only so tests can lower it.
+    static var sizeLimit = 50_000_000
 
     /// The bytes together with exactly which file they came from.
     struct Snapshot {

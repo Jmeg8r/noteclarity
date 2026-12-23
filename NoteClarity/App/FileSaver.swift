@@ -107,14 +107,16 @@ enum FileSaver {
     /// file as the caller last saw it, nil for "nothing there"; anything else on
     /// disk stops the save. Returns the stamp of what was written.
     static func write(_ data: Data, to target: URL, expecting expected: FileStamp?,
-                      copyMetadata: (URL, URL) -> Bool = Self.copyMetadata) throws -> FileStamp {
+                      copyMetadata: (URL, URL) -> Bool = Self.copyMetadata,
+                      duringInPlaceWrite: () -> Void = {}) throws -> FileStamp {
         try requireUnchanged(target, expected)
         guard let expected else { return try create(target, with: data) }
         // Renaming over a read-only file would succeed, so check first.
         guard access(target.path, W_OK) == 0 else { throw SaveError.readOnly(target.lastPathComponent) }
         return expected.links > 1
-            ? try overwrite(target, with: data, expecting: expected)
-            : try replace(target, with: data, expecting: expected, copyMetadata: copyMetadata)
+            ? try overwrite(target, with: data, expecting: expected, duringWrite: duringInPlaceWrite)
+            : try replace(target, with: data, expecting: expected, copyMetadata: copyMetadata,
+                          duringInPlaceWrite: duringInPlaceWrite)
     }
 
     private static func requireUnchanged(_ target: URL, _ expected: FileStamp?) throws {
@@ -123,7 +125,8 @@ enum FileSaver {
 
     /// Rewrites the file itself, for when renaming a new one into place would
     /// detach hard links or lose metadata. Tries to put the old bytes back on failure.
-    private static func overwrite(_ target: URL, with data: Data, expecting expected: FileStamp) throws -> FileStamp {
+    private static func overwrite(_ target: URL, with data: Data, expecting expected: FileStamp,
+                                  duringWrite: () -> Void) throws -> FileStamp {
         let original = try Data(contentsOf: target)
         let handle = try FileHandle(forWritingTo: target)
         defer { try? handle.close() }
@@ -143,6 +146,7 @@ enum FileSaver {
             }
             throw error
         }
+        duringWrite()
         return try stamp(of: handle)
     }
 
@@ -157,11 +161,12 @@ enum FileSaver {
     }
 
     private static func replace(_ target: URL, with data: Data, expecting expected: FileStamp,
-                                copyMetadata: (URL, URL) -> Bool) throws -> FileStamp {
+                                copyMetadata: (URL, URL) -> Bool,
+                                duringInPlaceWrite: () -> Void) throws -> FileStamp {
         try withReplacement(for: target, data) { replacement in
             let metadataVersion = try changeTime(of: target)
             guard copyMetadata(target, replacement) else {
-                return try overwrite(target, with: data, expecting: expected)
+                return try overwrite(target, with: data, expecting: expected, duringWrite: duringInPlaceWrite)
             }
             // The copied metadata includes the old modification date.
             utimes(replacement.path, nil)
