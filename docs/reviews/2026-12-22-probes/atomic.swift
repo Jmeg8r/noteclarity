@@ -1,7 +1,9 @@
 import Foundation
 let fm = FileManager.default
-let dir = URL(fileURLWithPath: CommandLine.arguments[1])
-try? fm.removeItem(at: dir); try! fm.createDirectory(at: dir, withIntermediateDirectories: true)
+// Works in a new folder of its own, so nothing that already exists is touched.
+let dir = fm.temporaryDirectory.appendingPathComponent("nc-atomic-probe-\(UUID().uuidString)")
+try! fm.createDirectory(at: dir, withIntermediateDirectories: false)
+defer { try? fm.removeItem(at: dir) }
 func kind(_ u: URL) -> String { (try? fm.attributesOfItem(atPath: u.path)[.type] as? FileAttributeType)?.rawValue ?? "?" }
 // 1. symlink
 let real = dir.appendingPathComponent("real.txt"), link = dir.appendingPathComponent("link.txt")

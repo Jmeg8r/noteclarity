@@ -23,15 +23,13 @@ Severity follows the Ironclad "grade by harm" definitions.
 - The plugin boundary, file decoding and session recovery have had real hardening since the
   July review. Seven problems I found in an older checkout were already fixed on `main`
   (listed at the end).
-- **The local checkout at `/Volumes/Projects/Repositories/noteclarity` is 34 commits behind
-  `origin/main`** (it is at `a3e73f2`, July). A pull will refuse: 9 files that are untracked
-  there are tracked on `main` (`lefthook.yml`, `.gitleaks.toml`, `.coderabbit.yaml`, five
-  `Scripts/` files and others). Its `CLAUDE.md` is also the old one, so a session started
-  there gets stale project rules.
-- **The installed app predates every fix.** `/Applications/NoteClarity.app` was built
-  2026-07-20 23:09. Its binary has no `nc.plugin.grants.v2` string, so it has neither
-  identity-bound grants nor the later crash and data-loss fixes. It was running during this
-  review.
+- **On 2026-12-22 the working checkout was 34 commits behind `origin/main`** (at `a3e73f2`,
+  July). A pull would refuse there: 9 files untracked in it are tracked on `main`
+  (`lefthook.yml`, `.gitleaks.toml`, `.coderabbit.yaml`, five `Scripts/` files and others). Its
+  `CLAUDE.md` was the old one too, so a session started there got stale project rules.
+- **On 2026-12-22 the installed app was a July build.** Its binary has no
+  `nc.plugin.grants.v2` string, so it has neither identity-bound grants nor the later crash
+  and data-loss fixes.
 - Carried over from the July review and still open: no `@MainActor` anywhere (main-thread
   ownership is by convention), and `AppState.swift` is 1,029 lines.
 
@@ -76,8 +74,9 @@ view.
 
 **P2-01 to P2-03 are fixed on `main` by PR 28 (merge `c6e2dc1`), and P2-04 and P2-05 by PR 29
 (merge `6e835ef`).**
-Both were merged without a Codex PASS, by James's decision on 2026-12-23: eight review rounds
-each still ended with open P2s, listed under "Open after PR 28 and PR 29" below. Those are
+Both were merged without a Codex PASS, by James's decision on 2026-12-23. The code had eight
+review rounds (five on PR 28 before the plugin work was split out, then three on each PR) and
+the last still ended with open P2s, listed under "Open after PR 28 and PR 29" below. Those are
 narrower than the five findings here. Each change's `spec.md` has a section "What is promised,
 and what is not" that says which interference from other programs is out of scope.
 
@@ -93,8 +92,10 @@ and what is not" that says which interference from other programs is out of scop
   behaviour and the two lines above are the app's code path.
 - **Why it matters:** editing a symlinked dotfile silently detaches it from its target.
   This contradicts the standard that saving never loses bytes silently.
-- **Fix direction:** resolve symlinks before writing and use
-  `FileManager.replaceItemAt`, which keeps metadata.
+- **Fix direction, as first suggested:** resolve symlinks before writing and use
+  `FileManager.replaceItemAt`. That call was tried and rejected: a probe showed it changes
+  permissions from 640 to 600. PR 28 copies the metadata itself and rewrites in place when it
+  cannot (`docs/changes/2026-12-23-p2-data-integrity/plan.md`, "Options not taken").
 
 ### P2-02 A file with mixed line endings is rewritten to one style on save, with no notice
 `TextModel.swift:190` picks the majority ending and `TextModel.swift:215` applies it to
@@ -143,9 +144,9 @@ then enables it and stores a grant.
 
 ## P3
 
-- **P3-01 Grant identity covers only `plugin.json` and `main.js`** (`PluginPolicy.swift:52`).
-  `panel.html` and anything a plugin loads with `readResource` can change without a new
-  prompt. This matches the written standard, so it is a design limit to record.
+- **P3-01 Grant identity covers only `plugin.json` and the entry script the manifest names**
+  (`PluginPolicy.swift:52`; usually `main.js`). `panel.html` and anything else a plugin loads
+  with `readResource` can change without a new prompt. This matches the written standard, so it is a design limit to record.
 - **P3-02 The permission prompt lists raw ids** such as `fs.write`
   (`PluginManager.swift:324-338`), with no plain-language meaning. `fs.read` and `fs.write`
   reach every file the user can, since the app is unsandboxed (README says so). The
@@ -153,20 +154,25 @@ then enables it and stores a grant.
   in effect when nothing is granted.
 - **P3-03 `ui.showDialog` takes any title** (`PluginInstance.swift:439`) and the alert does
   not name the plugin, so a plugin can imitate an app or system prompt.
-- **P3-04 Save does not compare the file's modification date with the last known one**
+- **P3-04 (fixed by PR 28)** A save now compares the file's stamp and contents with what the
+  document last read before it writes, so an unseen outside change is asked about. As found:
+  Save does not compare the file's modification date with the last known one**
   (`AppState.swift:393-430`), and `pauseForOwnWrite` cancels a pending change notice
   (`FileWatcher.swift:57`). An outside change within about 300 ms of a save, or on a volume
-  where the watcher gets no events, is overwritten without a prompt. Read only.
+  where the watcher gets no events, is overwritten without a prompt. Read only. The watcher
+  still cancels the pending notice; what remains open in saving is P2-08 to P2-12.
 - **P3-05 A file of NUL bytes opens as UTF-16 text with no binary warning**, and UTF-8 that
   is cut off or has one bad byte opens as Latin-1 with no notice (`TextModel.swift:84`,
-  `:99`). Bytes still round-trip. `decode-main.swift` cases 3 and 4.
+  `:99`). The Latin-1 case still round-trips its bytes; the NUL file gains a byte-order mark
+  on save (see P2-07). `decode-main.swift` cases 3 and 4.
 - **P3-06 Find Next moves keyboard focus to the editor** (`EditorController.swift:143`).
   A second Return in the Find field would then type a newline over the selected match.
   Read only; I did not drive the UI.
 - **P3-07 Find All reports a count the text view did not select.** `NSTextView` merges
   adjacent ranges and drops all but one empty range. Cosmetic.
 - **P3-08 Test seams are compiled into release builds** (`AppProfile.swift:7-8`).
-  `NOTECLARITY_TEST_MODE=1` turns off plugins and update checks, and without
+  `NOTECLARITY_TEST_MODE=1` turns off the loading of plugins and the update check at launch
+  (the menu commands for both still work), and without
   `NOTECLARITY_SUPPORT_DIR` it stops the app on a precondition.
 - **P3-09 External reload reads up to 50 MB on the main thread**, and a failed reload marks
   a clean document as changed (`AppState.swift:476-482`).
@@ -178,7 +184,8 @@ then enables it and stores a grant.
 
 ## Added on 2026-12-23, reported by Codex on PR 28
 
-Older than PR 28 and outside it. Read by Codex, not reproduced. Line numbers are from PR 28.
+Older than PR 28 and outside it. Read by Codex, not reproduced. Line numbers are from PR 28
+while it was in review (commits `009457c` to `37cae44`) and have moved since.
 
 - **P2-06 Plugins can put carriage returns into the editor.** Text from a plugin is inserted
   without converting its line endings (`PluginInstance.swift:259-264`, `:276-284`, `:304-315`), so
@@ -233,7 +240,8 @@ Plugins (PR 29, `docs/changes/2026-12-23-p2-plugin-install`):
 
 ## Found in the old checkout, already fixed on `main`
 
-These still apply to the installed July build. Confirmed on `a3e73f2` unless noted.
+Confirmed on `a3e73f2` unless noted. They are fixed between `a3e73f2` and `9c09dc0`; which of
+them a given older build has depends on when it was built.
 
 | Problem | Evidence on `a3e73f2` | State on `9c09dc0` |
 |---|---|---|
