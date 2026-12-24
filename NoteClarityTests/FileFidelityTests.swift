@@ -787,6 +787,95 @@ final class FileFidelityTests: XCTestCase {
         RunLoop.main.run(until: Date().addingTimeInterval(0.3))
         XCTAssertEqual(app.activeDocument?.id, other.id)
         XCTAssertEqual(document.url?.lastPathComponent, "big.txt")
+        XCTAssertEqual(document.file?.lastPathComponent, "big.txt")
+        XCTAssertTrue(app.toasts.contains { $0.text.contains("could not follow") }, "the user is told why nothing opened")
+    }
+
+    /// P2-09: a displaced tab loses its name for good, so it cannot save over the
+    /// moved file once that file's own tab is closed.
+    func testADisplacedTabBecomesAnUntitledCopy() throws {
+        let a = try file("template-a.txt", "template")
+        let b = try file("template-b.txt", "template")
+        let first = try open(a)
+        let second = try open(b)
+        try edit(second, to: "second's edit")
+        XCTAssertEqual(rename(a.path, b.path), 0)
+        app.open(urls: [b])
+        waitUntil { self.app.activeDocument?.id == first.id }
+        XCTAssertEqual(first.url?.lastPathComponent, "template-b.txt")
+        XCTAssertNil(second.url)
+        XCTAssertNil(second.file)
+        XCTAssertNil(second.disk)
+        XCTAssertTrue(second.isDirty)
+        XCTAssertEqual(second.currentText, "second's edit")
+        app.requestClose(first)
+        XCTAssertFalse(app.documents.contains { $0.id == first.id })
+        XCTAssertEqual(try bytes(b), "template")
+    }
+
+    /// P2-09: displacing a tab does not review the file again, so a file that changes
+    /// while the first tab's question is open cannot replace the displaced tab's text.
+    func testADisplacedTabKeepsItsTextWhenTheFileChangesDuringTheQuestion() throws {
+        let a = try file("asked-a.txt", "from A")
+        let b = try file("asked-b.txt", "from B")
+        let first = try open(a)
+        let second = try open(b)
+        try edit(first, to: "first's edit")
+        let handle = try FileHandle(forWritingTo: a)
+        try handle.write(contentsOf: Data("changed A".utf8))
+        try handle.close()
+        XCTAssertEqual(rename(a.path, b.path), 0)
+        var asked = 0
+        app.askReload = { _, _ in
+            asked += 1
+            try? Data("newer".utf8).write(to: b, options: .atomic)
+            return false
+        }
+        app.open(urls: [b])
+        waitUntil { self.app.activeDocument?.id == first.id && first.url?.lastPathComponent == "asked-b.txt" }
+        XCTAssertEqual(asked, 1)
+        XCTAssertNil(second.url)
+        XCTAssertEqual(second.currentText, "from B")
+        XCTAssertTrue(second.isDirty)
+        XCTAssertEqual(first.currentText, "first's edit")
+    }
+
+    /// P2-09: a symbolic link left at the old name is not the document's file still being there.
+    func testOpeningAMovedFileFollowsItPastASymlinkLeftAtTheOldName() throws {
+        let a = try file("linked-old.txt", "text")
+        let document = try open(a)
+        _ = try open(file("linked-other.txt", "x"))
+        let b = folder.appendingPathComponent("linked-new.txt")
+        try FileManager.default.moveItem(at: a, to: b)
+        try FileManager.default.createSymbolicLink(at: a, withDestinationURL: b)
+        app.open(urls: [b])
+        waitUntil { self.app.activeDocument?.id == document.id }
+        XCTAssertEqual(document.url?.lastPathComponent, "linked-new.txt")
+        try FileManager.default.removeItem(at: a)
+        try edit(document, to: "edited")
+        XCTAssertTrue(app.save(document))
+        XCTAssertEqual(try bytes(b), "edited")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: a.path))
+    }
+
+    /// P2-08: a Save As onto the document's own moved file never reloads without asking,
+    /// even a clean document with automatic reload on.
+    func testSaveAsOntoItsOwnMovedFileAsksBeforeReloadingACleanDocument() throws {
+        let a = try file("clean-old.txt", "old text")
+        let document = try open(a)
+        let b = folder.appendingPathComponent("clean-new.txt")
+        try FileManager.default.moveItem(at: a, to: b)
+        let handle = try FileHandle(forWritingTo: b)
+        try handle.write(contentsOf: Data("new text".utf8))
+        try handle.close()
+        XCTAssertTrue(app.settings.autoReloadCleanDocuments)
+        var asked = 0
+        app.askReload = { _, _ in asked += 1; return false }
+        XCTAssertTrue(app.saveAs(document, to: b))
+        XCTAssertEqual(asked, 1)
+        XCTAssertEqual(document.currentText, "old text")
+        XCTAssertEqual(try bytes(b), "old text")
+        XCTAssertEqual(document.url?.lastPathComponent, "clean-new.txt")
     }
 
     func testAFileSavedPastTheOpenLimitCanBeSavedAgain() throws {
