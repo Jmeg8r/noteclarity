@@ -26,8 +26,10 @@ last fixes made on that PR (`docs/reviews/2026-12-22-adversarial-review.md`):
    without it following the file, so saving recreates the old name.
 
 ## Outcome
-A failed or cancelled Save As leaves the document exactly as it was before the review. Opening
-a moved file either makes its tab follow it or does not show that tab as the opened file.
+A failed or cancelled Save As leaves the document exactly as it was before the review, unless
+the user chose Reload in that review; the review always asks first. Opening a moved file either
+makes its tab follow it or does not show that tab as the opened file. A tab whose name another
+tab's file was moved onto becomes an untitled copy of its text.
 
 ## Out of scope
 P2-10 to P2-17, and everything the spec of `2026-12-23-p2-data-integrity` lists as not promised.
