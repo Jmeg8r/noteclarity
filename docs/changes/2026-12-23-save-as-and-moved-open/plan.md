@@ -180,4 +180,11 @@ Full suite after the revert: 210 tests, 0 failures; `bash Scripts/check-plugins.
 Codex rounds: 8. This is a new change on merged code, so the count starts at 1.
 
 ## Deviations
-none yet
+- "Files that change" lists `docs/reviews/2026-12-22-adversarial-review.md`, and step 4 says
+  the two findings are marked fixed as part of this change. PR 30 did not touch that file.
+  James asked for the findings list to be updated in a small docs PR after the merge, and
+  for this deviation to be noted there. That PR marks P2-08 and P2-09 fixed and adds what
+  stayed open as P2-18 to P2-20.
+- Eval E4 (a Codex PASS at the head) was not met. James waived it for PR 30 on 2026-12-23
+  ("Remove guard, waive"); the record is a comment on the PR.
+- The merge is `401e400`.

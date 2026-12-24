@@ -24,7 +24,9 @@ try! "old".write(to: p, atomically: false, encoding: .utf8)
 try! fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: p.path)
 let name = "com.apple.metadata:_kMDItemUserTags"
 let val = Data("probe".utf8)
-_ = val.withUnsafeBytes { setxattr(p.path, name, $0.baseAddress, val.count, 0, 0) }
+// Checked: a failed setup would look like the write losing the attribute.
+let wasSet = val.withUnsafeBytes { setxattr(p.path, name, $0.baseAddress, val.count, 0, 0) } == 0
+precondition(wasSet && getxattr(p.path, name, nil, 0, 0, 0) >= 0, "could not set the extended attribute before the write")
 try! Data("new".utf8).write(to: p, options: .atomic)
 let perms = (try! fm.attributesOfItem(atPath: p.path)[.posixPermissions] as! NSNumber).intValue
 print("after save: perms =", String(perms, radix: 8), "| xattr present =", getxattr(p.path, name, nil, 0, 0, 0) >= 0)
