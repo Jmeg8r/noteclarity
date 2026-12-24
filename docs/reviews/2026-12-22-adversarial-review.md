@@ -46,14 +46,17 @@ not a URL load, so the rule list never sees it. `RTCPeerConnection` exists in th
 view.
 
 - **Evidence:** `webview.swift` loads a page with the app's exact rule list and web view
-  settings. The page's `fetch` to an https URL fails (the rule works), and a UDP listener
-  on loopback then receives STUN packets from the page (20 bytes, magic cookie
-  `21 12 a4 42`). A control packet proved the listener worked first.
+  settings. The page's `fetch` to `https://example.invalid` fails; that host never resolves,
+  so the failure alone does not show that the rule blocked it. A UDP listener on loopback
+  then receives STUN packets from the page (20 bytes, magic cookie `21 12 a4 42`). A
+  control packet proved the listener worked first.
 - **Not tested:** a remote host. I only pointed it at loopback.
 - **Why it matters:** both bundled panel plugins hold exactly `editor.read` + `ui.panel`.
   A plugin with that pair can read the document and leak it. This breaks the project
-  standard that the panel web view stays locked down, and the README's panel paragraph
-  (line 204).
+  standard that the panel web view stays locked down, and the comment in
+  `PanelController.swift` at `9c09dc0` (lines 20-21) that `ui.panel` alone can never reach
+  the network. The README's panel paragraph there (lines 204-207) promises only that
+  http(s) and WebSocket loads are blocked.
 - **Fix direction:** remove `RTCPeerConnection`, `webkitRTCPeerConnection` and
   `RTCDataChannel` with a document-start user script in all frames, and add a regression
   test built from the probe. A content rule list cannot do this.
@@ -155,15 +158,18 @@ then enables it and stores a grant.
 - **P3-03 `ui.showDialog` takes any title** (`PluginInstance.swift:439`) and the alert does
   not name the plugin, so a plugin can imitate an app or system prompt.
 - **P3-04 (fixed by PR 28)** A save now compares the file's stamp and contents with what the
-  document last read before it writes, so an unseen outside change is asked about. As found:
-  Save does not compare the file's modification date with the last known one**
-  (`AppState.swift:393-430`), and `pauseForOwnWrite` cancels a pending change notice
+  document last read before it writes, so an unseen outside change is not written over. It
+  is asked about when the document has unsaved edits; a clean document can reload it without
+  asking, and identical contents are accepted silently. As found: Save does not compare the
+  file's modification date with the last known one (`AppState.swift:393-430`), and `pauseForOwnWrite` cancels a pending change notice
   (`FileWatcher.swift:57`). An outside change within about 300 ms of a save, or on a volume
   where the watcher gets no events, is overwritten without a prompt. Read only. The watcher
-  still cancels the pending notice; what remains open in saving is P2-08 to P2-12.
-- **P3-05 A file of NUL bytes opens as UTF-16 text with no binary warning**, and UTF-8 that
-  is cut off or has one bad byte opens as Latin-1 with no notice (`TextModel.swift:84`,
-  `:99`). The Latin-1 case still round-trips its bytes; the NUL file gains a byte-order mark
+  still cancels the pending notice; what remains open in saving is P2-10 to P2-12 and
+  P2-18 to P2-20.
+- **P3-05 A file of NUL bytes opens as UTF-16 text with no binary warning**, and UTF-8
+  without a byte-order mark that is cut off or has one bad byte opens as Latin-1 with no
+  notice (`TextModel.swift:84`, `:99`). With a byte-order mark, bad UTF-8 shows a recovery
+  notice. The Latin-1 case still round-trips its bytes; the NUL file gains a byte-order mark
   on save (see P2-07). `decode-main.swift` cases 3 and 4.
 - **P3-06 Find Next moves keyboard focus to the editor** (`EditorController.swift:143`).
   A second Return in the Find field would then type a newline over the selected match.
@@ -211,11 +217,11 @@ Codex, not reproduced. The verbatim reviews are comments on the two PRs.
 
 Saving (PR 28, `docs/changes/2026-12-23-p2-data-integrity`):
 
-- **P2-08 A failed Save As can switch off the mixed-endings question.** Reviewing the document's
+- **P2-08 (fixed by PR 30) A failed Save As can switch off the mixed-endings question.** Reviewing the document's
   own moved file sets the mixed flag from that file; when the save then fails, the binding is
   put back but the flag is not, so a later Save can convert without asking
   (`AppState.swift`, `saveAs`).
-- **P2-09 Opening a moved file can show a tab that still saves to the old name.** When the move
+- **P2-09 (fixed by PR 30) Opening a moved file can show a tab that still saves to the old name.** When the move
   collides with another open tab, or the file is over the open limit, the tab is shown without
   following the file, and saving recreates the old name (`AppState.swift`, `activate(_:openedAs:)`).
 - **P2-10 A file renamed away during the close or quit question is recreated.** Choosing Save
@@ -232,11 +238,34 @@ Plugins (PR 29, `docs/changes/2026-12-23-p2-plugin-install`):
 - **P2-14 A plugin folder that cannot be searched loses its remembered ID**, so a case variant
   can load and reach its stored data (`PluginManager.swift`, `scan`).
 - **P2-15 A manifest that is valid JSON with a number too large to read reserves no ID**
+  when its folder has no remembered ID; a folder that has one falls back to it
   (`PluginManager.swift`, `readID`).
 - **P2-16 Reinstalling a bundled plugin moves an edited copy's approval to the bundled code**
   when the permissions are the same (`PluginManager.swift`, `applySeedChanges`).
 - **P2-17 The README's way to get the original plugins back can lose an edited copy** if a
   failure note is still standing without the "could not record" message having been shown.
+
+## Open after PR 30
+
+PR 30 (merge `401e400`, `docs/changes/2026-12-23-save-as-and-moved-open`) fixed P2-08 and
+P2-09. A tab whose file was moved onto a name another open tab holds is now refused with a
+message when that name is opened, instead of being shown. It was merged without a Codex PASS,
+by James's decision on 2026-12-23, after five review rounds that all ended in FAIL. The
+verbatim reviews are comments on the PR. Three P2s were open at the merge. Read by Codex; the
+first two were also reproduced by tests (added in `e42e1c1`, removed in `d333a28` together
+with the fix that was tried for them). Each needs the app to handle something while one of
+its own questions is on screen.
+
+- **P2-18 A recheck during a Save As question can give a second tab the file the saving tab
+  read.** After a cancel both tabs record that file. The second tab's save is refused, but
+  which tab is shown for the name depends on the order the tabs were opened in
+  (`AppState.swift`, `saveAs` and `recheckAllDocumentsForExternalChanges`).
+- **P2-19 A file opened while a Save As question is open gets its own tab, and the Save As
+  then writes to it.** Both tabs are then bound to one path (`AppState.swift`, `saveAs` and
+  `finishOpen`). Also on `main` before PR 30.
+- **P2-20 The timed session backup can record a Save As's provisional binding.** If it runs
+  while the mixed-endings question is open and the save is then cancelled, the backup keeps
+  the cancelled destination until the next session save (`AppState.swift`, `saveSession`).
 
 ## Found in the old checkout, already fixed on `main`
 
