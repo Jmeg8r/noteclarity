@@ -729,6 +729,66 @@ final class FileFidelityTests: XCTestCase {
         XCTAssertTrue(try bytes(a).contains("mine"))
     }
 
+    /// P2-08: the review of the moved file must not leave its answer on the document.
+    func testAFailedSaveAsDoesNotSwitchOffTheMixedEndingsQuestion() throws {
+        let mixed = "a\r\nb\n"
+        let a = try file("flag.txt", mixed)
+        let document = try open(a)
+        try edit(document, to: "mine\n")
+        let b = folder.appendingPathComponent("flag-moved.txt")
+        try FileManager.default.moveItem(at: a, to: b)
+        let handle = try FileHandle(forWritingTo: b)
+        try handle.write(contentsOf: Data("a\nb\n".utf8))
+        try handle.truncate(atOffset: 4)
+        try handle.close()
+        XCTAssertEqual(chmod(b.path, 0o444), 0)
+        app.askReload = { _, _ in false }
+        var askedMixed = 0
+        app.confirmMixedEndingsSave = { _ in askedMixed += 1; return false }
+        XCTAssertFalse(app.saveAs(document, to: b))
+        XCTAssertEqual(askedMixed, 0, "the moved file has one ending, and it is read-only")
+        try Data(mixed.utf8).write(to: a)
+        XCTAssertFalse(app.save(document))
+        XCTAssertEqual(askedMixed, 1)
+        XCTAssertEqual(try bytes(a), mixed)
+    }
+
+    /// P2-09: the file at that name is the first tab's, so it follows; the second keeps its text.
+    func testOpeningANameAnotherTabsFileWasMovedOntoFollowsTheFile() throws {
+        let a = try file("mover.txt", "from A")
+        let b = try file("target.txt", "from B")
+        let first = try open(a)
+        let second = try open(b)
+        XCTAssertEqual(rename(a.path, b.path), 0)
+        app.open(urls: [b])
+        waitUntil { self.app.activeDocument?.id == first.id }
+        XCTAssertEqual(first.url?.lastPathComponent, "target.txt")
+        XCTAssertEqual(second.currentText, "from B")
+        XCTAssertTrue(second.isDirty)
+        try edit(first, to: "edited A")
+        XCTAssertTrue(app.save(first))
+        XCTAssertEqual(try bytes(b), "edited A")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: a.path))
+        XCTAssertFalse(app.save(second), "the displaced tab cannot save over the first tab's file")
+        XCTAssertEqual(try bytes(b), "edited A")
+    }
+
+    /// P2-09: a moved file that cannot be followed is not shown under its old binding.
+    func testOpeningAMovedFileThatCannotBeFollowedDoesNotShowTheOldTab() throws {
+        let a = try file("big.txt", "abcdefgh")
+        let document = try open(a)
+        let other = try open(file("elsewhere-tab.txt", "x"))
+        let b = folder.appendingPathComponent("big-moved.txt")
+        try FileManager.default.moveItem(at: a, to: b)
+        let limit = TextFileReader.sizeLimit
+        TextFileReader.sizeLimit = 4
+        defer { TextFileReader.sizeLimit = limit }
+        app.open(urls: [b])
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        XCTAssertEqual(app.activeDocument?.id, other.id)
+        XCTAssertEqual(document.url?.lastPathComponent, "big.txt")
+    }
+
     func testAFileSavedPastTheOpenLimitCanBeSavedAgain() throws {
         let url = try file("grown.txt", "abc")
         let document = try open(url)
