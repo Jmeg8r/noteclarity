@@ -33,9 +33,13 @@ Keeping the buffer in that review can leave a clean document marked unsaved.
 
 Opening a moved file either makes its tab follow it or does not show that tab as the opened
 file. When the file was moved onto a name another open tab holds, opening that name activates
-no tab and says why; both tabs keep their names and text. While the moved file's tab is open,
-the tab at that name cannot save over the file. After it closes, the file at that name is an
-ordinary outside change to the tab that holds the name.
+no tab and says why; both tabs keep their names and text. While the moved file's tab is open
+and still records that file, the tab at that name cannot save over it. After that tab closes,
+or after the user answers a question that binds it to another file, the file at that name is
+an ordinary outside change to the tab that holds the name.
+
+A file open or a recheck that arrives while a save, a close or an outside-change review is
+running, for example while its question is on screen, waits until that operation ends.
 
 ## Out of scope
 P2-10 to P2-17, and everything the spec of `2026-12-23-p2-data-integrity` lists as not promised.

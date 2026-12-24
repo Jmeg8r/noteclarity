@@ -37,7 +37,16 @@ linear: pending
      a tab linked to it.
 4. Full suite, PR, Codex review, merge. Mark P2-08 and P2-09 fixed in the findings list.
 
+   - One file operation at a time (round 4). A save, Save As, close, quit, outside-change
+     review or the showing of an already-open file is an operation. A file open or a recheck
+     that arrives while one runs, which happens when its question is on screen, waits until
+     the outermost operation ends. A watcher notice that arrives meanwhile becomes one recheck
+     of every document afterwards. On quit, what waited is dropped.
+
 ## Risks
+- The guard delays opens and rechecks. If an operation never ended, they would never run;
+  every operation is a plain function call that returns, and the counter is lowered in a
+  `defer`.
 - The ownership check is used by every outside-change review. The existing tests for hard
   links and redirected links to another tab's file must stay green.
 
@@ -57,6 +66,10 @@ linear: pending
   over the file while A's tab is open; after A's tab closes, the file at B's name is an ordinary
   outside change, as the spec of `2026-12-23-p2-data-integrity` says. Chosen because three of
   round 2's five P2s were in the displacement code added after round 1.
+
+- James, 2026-12-23, after round 4: "Add the guard". Chosen over waiving the Codex PASS and
+  recording the round 4 findings as open. Five findings of rounds 2 to 4 came from the app
+  handling a recheck or a file open while one of its own questions was on screen.
 
 ## Proof
 evals.md, accepted by James in `1e8143a`. Red commit `93097d9`: the three tests fail and the
@@ -102,7 +115,8 @@ where the old name still exists.
 Full suite after the fix: 205 tests, 0 failures; `bash Scripts/check-plugins.sh` exit 0.
 
 Codex round 3 (change review `81e479c..ecc2d9b`, 129,478 tokens): FAIL, three P2 and two P3,
-and one P2 outside the diff. All four P2s are two tabs with a claim on one file. Failing tests
+and one P2 outside the diff. Three P2s are two tabs with a claim on one file; the fourth is an
+old name that no longer resolves to itself. Failing tests
 in `5961f54` (82 fidelity tests run, the four below fail), fix in `ce8aed8`.
 - P2, a hard link at the old name bypasses the refusal: the refusal comes first.
   `testOpeningAHeldNameIsRefusedWhenTheOldNameIsAHardLink`.
@@ -119,6 +133,24 @@ in `5961f54` (82 fidelity tests run, the four below fail), fix in `ce8aed8`.
 - P3, this plan misstated what rounds 0 and 1 did to the other tab: corrected above. The
   comment on `activate(_:openedAs:)` now covers refusal and a failed follow.
 Full suite after the fix: 209 tests, 0 failures; `bash Scripts/check-plugins.sh` exit 0.
+
+Codex round 4 (change review `ecc2d9b..015862a`, 125,876 tokens): FAIL, three P2 and two P3.
+James chose to add the guard. Failing tests in `e42e1c1` (84 fidelity tests run, the three
+below fail), fix in `6d6396b`.
+- P2, after a cancelled Save As two tabs record one file, and tab order decides whether the
+  name is refused: the recheck that let the second tab adopt the file now waits until the
+  save has ended and the first tab's record is back. The round 3 test for the state after it
+  is replaced by `testARecheckDuringASaveQuestionWaitsUntilTheSaveEnds`. After the save ends,
+  the waiting recheck asks the first tab about the new file at its own name, as any outside
+  change would.
+- P2, Save As writes to a file another tab opened during its question (also on `main`): the
+  open waits. `testAnOpenDuringASaveAsQuestionWaitsUntilTheSaveEnds`.
+- P2, an abandoned follow hides a tab shown since: the earlier tab is put back only if the
+  follow's own question still holds the screen.
+  `testAnAbandonedFollowDoesNotHideATabShownDuringTheQuestion`.
+- P3, two tests could accept an older "could not follow" message: they count only a new one.
+- P3, this plan said all four round 3 P2s were two tabs on one file: corrected above.
+Full suite after the fix: 211 tests, 0 failures; `bash Scripts/check-plugins.sh` exit 0.
 
 ## Review budget
 Codex rounds: 8. This is a new change on merged code, so the count starts at 1.
