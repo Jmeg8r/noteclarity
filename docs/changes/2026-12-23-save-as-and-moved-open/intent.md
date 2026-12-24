@@ -26,10 +26,16 @@ last fixes made on that PR (`docs/reviews/2026-12-22-adversarial-review.md`):
    without it following the file, so saving recreates the old name.
 
 ## Outcome
-A failed or cancelled Save As leaves the document exactly as it was before the review, unless
-the user chose Reload in that review; the review always asks first. Opening a moved file either
-makes its tab follow it or does not show that tab as the opened file. A tab whose name another
-tab's file was moved onto becomes an untitled copy of its text.
+If Save As fails or is cancelled after reviewing the document's own file, it restores the
+previous file binding, disk version and mixed-endings flag, unless the user chose Reload in
+that review. The review asks before replacing the buffer, even when automatic reload is on.
+Keeping the buffer in that review can leave a clean document marked unsaved.
+
+Opening a moved file either makes its tab follow it or does not show that tab as the opened
+file. When the file was moved onto a name another open tab holds, opening that name activates
+no tab and says why; both tabs keep their names and text. While the moved file's tab is open,
+the tab at that name cannot save over the file. After it closes, the file at that name is an
+ordinary outside change to the tab that holds the name.
 
 ## Out of scope
 P2-10 to P2-17, and everything the spec of `2026-12-23-p2-data-integrity` lists as not promised.
