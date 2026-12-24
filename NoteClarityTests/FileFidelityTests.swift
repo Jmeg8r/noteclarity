@@ -824,39 +824,92 @@ final class FileFidelityTests: XCTestCase {
             self.app.recheckAllDocumentsForExternalChanges()
             return false
         }
+        let earlier = Set(app.toasts.map(\.id))
         app.open(urls: [c])
         RunLoop.main.run(until: Date().addingTimeInterval(0.3))
         XCTAssertEqual(asked, 1)
-        XCTAssertEqual(second.file?.lastPathComponent, "race-c.txt", "the other tab took the name during the question")
+        XCTAssertTrue(app.toasts.contains { !earlier.contains($0.id) && $0.text.contains("could not follow") })
+        XCTAssertEqual(second.file?.lastPathComponent, "race-c.txt", "the other tab took the file at that name")
         XCTAssertEqual(first.file?.lastPathComponent, "race-a.txt")
         XCTAssertEqual(first.url?.lastPathComponent, "race-a.txt")
         XCTAssertEqual(first.currentText, "first's edit")
         XCTAssertEqual(app.activeDocument?.id, third.id)
     }
 
-    /// P2-08: a cancelled Save As puts back what the document read. A tab that came to
-    /// record the same file meanwhile cannot save over it.
-    func testATabCannotSaveOverAFileAnotherTabReadAfterACancelledSaveAs() throws {
+    /// P2-08: a recheck that arrives while a save's question is open waits until the save
+    /// ends, so no other tab can take over the file the saving document read meanwhile.
+    func testARecheckDuringASaveQuestionWaitsUntilTheSaveEnds() throws {
         let a = try file("dup-a.txt", "template\n")
         let b = try file("dup-b.txt", "template\n")
-        let first = try open(a)
         let second = try open(b)
+        let first = try open(a)
+        _ = try open(file("dup-other.txt", "x"))
         try edit(first, to: "first's edit\n")
         try edit(second, to: "second's edit\n")
         XCTAssertEqual(rename(a.path, b.path), 0)
         try Data("x\r\ny\n".utf8).write(to: a)
         app.askReload = { _, _ in false }
+        let read = second.disk?.stamp.identity
         var asked = 0
         app.confirmMixedEndingsSave = { _ in
             asked += 1
             self.app.recheckAllDocumentsForExternalChanges()
+            XCTAssertEqual(second.disk?.stamp.identity, read, "the recheck waits for the save to end")
             return false
         }
         XCTAssertFalse(app.saveAs(first, to: a))
         XCTAssertEqual(asked, 1)
-        app.confirmMixedEndingsSave = { _ in XCTFail("the second tab's save stops before this"); return false }
-        XCTAssertFalse(app.save(second))
+        XCTAssertNotNil(first.disk)
+        XCTAssertNotEqual(first.disk?.stamp.identity, second.disk?.stamp.identity, "no two tabs record one file")
         XCTAssertEqual(try bytes(b), "template\n")
+    }
+
+    /// P2-08: a file opened while a Save As question is open waits until the save ends,
+    /// so the save cannot write to a file that got its own tab meanwhile.
+    func testAnOpenDuringASaveAsQuestionWaitsUntilTheSaveEnds() throws {
+        let a = try file("held-a.txt", "a\r\nb\n")
+        let c = try file("held-c.txt", "c text")
+        let document = try open(a)
+        let tabsAtC = { self.app.documents.filter { $0.file?.lastPathComponent == "held-c.txt" } }
+        var asked = 0
+        app.confirmMixedEndingsSave = { _ in
+            asked += 1
+            self.app.open(urls: [c])
+            RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+            XCTAssertEqual(tabsAtC().count, 0, "the open waits for the save to end")
+            return true
+        }
+        XCTAssertTrue(app.saveAs(document, to: c))
+        XCTAssertEqual(asked, 1)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        XCTAssertEqual(tabsAtC().map(\.id), [document.id])
+        XCTAssertEqual(app.activeDocument?.id, document.id)
+    }
+
+    /// P2-09: an abandoned follow puts the earlier tab back only if its own question is
+    /// what took the screen; a tab shown since then stays.
+    func testAnAbandonedFollowDoesNotHideATabShownDuringTheQuestion() throws {
+        let a = try file("shown-a.txt", "from A")
+        let b = try file("shown-b.txt", "from B")
+        let first = try open(a)
+        _ = try open(b)
+        let fourth = try open(file("shown-d.txt", "d"))
+        _ = try open(file("shown-other.txt", "x"))
+        try edit(first, to: "first's edit")
+        let handle = try FileHandle(forWritingTo: a)
+        try handle.write(contentsOf: Data("changed A".utf8))
+        try handle.close()
+        let c = folder.appendingPathComponent("shown-c.txt")
+        XCTAssertEqual(rename(a.path, c.path), 0)
+        app.askReload = { _, _ in
+            XCTAssertEqual(rename(b.path, c.path), 0)
+            self.app.activate(fourth)
+            return false
+        }
+        app.open(urls: [c])
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        XCTAssertEqual(first.file?.lastPathComponent, "shown-a.txt")
+        XCTAssertEqual(app.activeDocument?.id, fourth.id)
     }
 
     /// P2-09: a folder moved away and linked back is not the document's file still being
@@ -929,12 +982,14 @@ final class FileFidelityTests: XCTestCase {
         let limit = TextFileReader.sizeLimit
         TextFileReader.sizeLimit = 4
         defer { TextFileReader.sizeLimit = limit }
+        let earlier = Set(app.toasts.map(\.id))
         app.open(urls: [b])
         RunLoop.main.run(until: Date().addingTimeInterval(0.3))
         XCTAssertEqual(app.activeDocument?.id, other.id)
         XCTAssertEqual(document.url?.lastPathComponent, "big.txt")
         XCTAssertEqual(document.file?.lastPathComponent, "big.txt")
-        XCTAssertTrue(app.toasts.contains { $0.text.contains("could not follow") }, "the user is told why nothing opened")
+        XCTAssertTrue(app.toasts.contains { !earlier.contains($0.id) && $0.text.contains("could not follow") },
+                      "the user is told why nothing opened")
     }
 
     /// P2-09: a symbolic link left at the old name is not the document's file still being there.
