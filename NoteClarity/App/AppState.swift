@@ -227,47 +227,7 @@ final class AppState: ObservableObject {
     }
 
     func open(urls: [URL]) {
-        whenIdle { [self] in for url in urls { openOne(url) } }
-    }
-
-    // MARK: One file operation at a time
-
-    /// How many saves, closes, quits and outside-change reviews are running; more
-    /// than one only when one calls another. Any of them may put a question on
-    /// screen, and the app goes on receiving file opens and change notices while
-    /// a question is open. Those wait here, so that nothing a running operation
-    /// checked can change under it from inside the app.
-    private var operationDepth = 0
-    /// Opens that arrived meanwhile, in order.
-    private var waitingWork: [() -> Void] = []
-    /// A recheck of every document was asked for meanwhile. One is enough.
-    private var isRecheckWaiting = false
-
-    private func operation<T>(_ body: () -> T) -> T {
-        operationDepth += 1
-        defer {
-            operationDepth -= 1
-            if operationDepth == 0 { runWaitingWork() }
-        }
-        return body()
-    }
-
-    /// Runs now, or once the running operation has ended.
-    private func whenIdle(_ work: @escaping () -> Void) {
-        if operationDepth == 0 { work() } else { waitingWork.append(work) }
-    }
-
-    private func runWaitingWork() {
-        while operationDepth == 0 {
-            if !waitingWork.isEmpty {
-                waitingWork.removeFirst()()
-            } else if isRecheckWaiting {
-                isRecheckWaiting = false
-                recheckAllDocumentsForExternalChanges()
-            } else {
-                return
-            }
-        }
+        for url in urls { openOne(url) }
     }
 
     /// Files beyond this size are refused outright — everything past open is
@@ -295,10 +255,6 @@ final class AppState: ObservableObject {
     /// A tab that cannot follow, or whose file landed on a name another tab holds,
     /// is not shown: a message says why.
     private func activate(_ document: Document, openedAs url: URL) {
-        operation { show(document, openedAs: url) }
-    }
-
-    private func show(_ document: Document, openedAs url: URL) {
         guard let file = try? FileSaver.target(of: url), let own = document.file, own != file else {
             return activate(document)
         }
@@ -368,14 +324,12 @@ final class AppState: ObservableObject {
                 result = .failure(error)
             }
             DispatchQueue.main.async {
-                self?.whenIdle {
-                    guard let self else { return }
-                    switch result {
-                    case .failure(let error):
-                        self.showToast("Could not open \(std.lastPathComponent): \(error.localizedDescription)")
-                    case .success(let (decoded, snapshot)):
-                        self.operation { self.finishOpen(std, decoded, snapshot) }
-                    }
+                guard let self else { return }
+                switch result {
+                case .failure(let error):
+                    self.showToast("Could not open \(std.lastPathComponent): \(error.localizedDescription)")
+                case .success(let (decoded, snapshot)):
+                    self.finishOpen(std, decoded, snapshot)
                 }
             }
         }
@@ -457,10 +411,6 @@ final class AppState: ObservableObject {
     }
 
     func requestClose(_ document: Document) {
-        operation { close(document) }
-    }
-
-    private func close(_ document: Document) {
         if document.isDirty {
             activate(document)
             switch askSaveBeforeClosing(document) {
@@ -501,10 +451,6 @@ final class AppState: ObservableObject {
 
     @discardableResult
     func save(_ document: Document) -> Bool {
-        operation { saveNow(document) }
-    }
-
-    private func saveNow(_ document: Document) -> Bool {
         guard let url = document.url else { return saveAs(document) }
         // Where the file is, and whether it is there, are fixed now: a question
         // about an outside change can stay open for as long as the user likes.
@@ -546,10 +492,6 @@ final class AppState: ObservableObject {
 
     /// The part after the panel, so tests can drive it.
     func saveAs(_ document: Document, to url: URL) -> Bool {
-        operation { saveNow(document, as: url) }
-    }
-
-    private func saveNow(_ document: Document, as url: URL) -> Bool {
         // Captured now, before any question: this is what the panel confirmed.
         var destination: Destination
         do {
@@ -747,8 +689,6 @@ final class AppState: ObservableObject {
         let watcher = FileWatcher(url: file)
         watcher.onChange = { [weak self, weak document] kind in
             guard let self, let document else { return }
-            // What it saw may be out of date by the time a running operation ends.
-            guard self.operationDepth == 0 else { self.isRecheckWaiting = true; return }
             self.handleExternalChange(document, kind)
         }
         document.fileWatcher = watcher
@@ -773,13 +713,6 @@ final class AppState: ObservableObject {
     private func handleExternalChange(_ document: Document, _ kind: FileWatcher.ChangeKind,
                                       isReloadCommand: Bool = false, at place: URL? = nil,
                                       asksBeforeReload: Bool = false) -> ExternalChangeOutcome {
-        operation {
-            review(document, kind, isReloadCommand: isReloadCommand, at: place, asksBeforeReload: asksBeforeReload)
-        }
-    }
-
-    private func review(_ document: Document, _ kind: FileWatcher.ChangeKind,
-                        isReloadCommand: Bool, at place: URL?, asksBeforeReload: Bool) -> ExternalChangeOutcome {
         guard !document.isHandlingExternalChange else { return .unresolved }   // kqueue vs didBecomeActive double-fire
         document.isHandlingExternalChange = true
         defer { document.isHandlingExternalChange = false }
@@ -959,7 +892,6 @@ final class AppState: ObservableObject {
     }
 
     func recheckAllDocumentsForExternalChanges() {
-        guard operationDepth == 0 else { isRecheckWaiting = true; return }
         for d in documents {
             guard let file = d.file ?? d.url else { continue }
             guard FileManager.default.fileExists(atPath: file.path) else {
@@ -1401,10 +1333,6 @@ final class AppState: ObservableObject {
     // MARK: Termination
 
     func handleTermination() -> NSApplication.TerminateReply {
-        operation { askBeforeQuitting() }
-    }
-
-    private func askBeforeQuitting() -> NSApplication.TerminateReply {
         // Applied only once nothing can cancel the quit any more.
         var discarded: [Document] = []
         for d in documents where d.isDirty {
@@ -1419,9 +1347,6 @@ final class AppState: ObservableObject {
             }
         }
         for d in discarded { d.isDirty = false }
-        // Nothing that waited is opened or asked about on the way out.
-        waitingWork.removeAll()
-        isRecheckWaiting = false
         saveSession()
         plugins.unloadAll()
         return .terminateNow

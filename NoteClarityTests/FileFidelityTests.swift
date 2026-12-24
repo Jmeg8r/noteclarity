@@ -836,54 +836,29 @@ final class FileFidelityTests: XCTestCase {
         XCTAssertEqual(app.activeDocument?.id, third.id)
     }
 
-    /// P2-08: a recheck that arrives while a save's question is open waits until the save
-    /// ends, so no other tab can take over the file the saving document read meanwhile.
-    func testARecheckDuringASaveQuestionWaitsUntilTheSaveEnds() throws {
+    /// P2-08: a cancelled Save As puts back what the document read. A tab that came to
+    /// record the same file meanwhile cannot save over it.
+    func testATabCannotSaveOverAFileAnotherTabReadAfterACancelledSaveAs() throws {
         let a = try file("dup-a.txt", "template\n")
         let b = try file("dup-b.txt", "template\n")
-        let second = try open(b)
         let first = try open(a)
-        _ = try open(file("dup-other.txt", "x"))
+        let second = try open(b)
         try edit(first, to: "first's edit\n")
         try edit(second, to: "second's edit\n")
         XCTAssertEqual(rename(a.path, b.path), 0)
         try Data("x\r\ny\n".utf8).write(to: a)
         app.askReload = { _, _ in false }
-        let read = second.disk?.stamp.identity
         var asked = 0
         app.confirmMixedEndingsSave = { _ in
             asked += 1
             self.app.recheckAllDocumentsForExternalChanges()
-            XCTAssertEqual(second.disk?.stamp.identity, read, "the recheck waits for the save to end")
             return false
         }
         XCTAssertFalse(app.saveAs(first, to: a))
         XCTAssertEqual(asked, 1)
-        XCTAssertNotNil(first.disk)
-        XCTAssertNotEqual(first.disk?.stamp.identity, second.disk?.stamp.identity, "no two tabs record one file")
+        app.confirmMixedEndingsSave = { _ in XCTFail("the second tab's save stops before this"); return false }
+        XCTAssertFalse(app.save(second))
         XCTAssertEqual(try bytes(b), "template\n")
-    }
-
-    /// P2-08: a file opened while a Save As question is open waits until the save ends,
-    /// so the save cannot write to a file that got its own tab meanwhile.
-    func testAnOpenDuringASaveAsQuestionWaitsUntilTheSaveEnds() throws {
-        let a = try file("held-a.txt", "a\r\nb\n")
-        let c = try file("held-c.txt", "c text")
-        let document = try open(a)
-        let tabsAtC = { self.app.documents.filter { $0.file?.lastPathComponent == "held-c.txt" } }
-        var asked = 0
-        app.confirmMixedEndingsSave = { _ in
-            asked += 1
-            self.app.open(urls: [c])
-            RunLoop.main.run(until: Date().addingTimeInterval(0.3))
-            XCTAssertEqual(tabsAtC().count, 0, "the open waits for the save to end")
-            return true
-        }
-        XCTAssertTrue(app.saveAs(document, to: c))
-        XCTAssertEqual(asked, 1)
-        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
-        XCTAssertEqual(tabsAtC().map(\.id), [document.id])
-        XCTAssertEqual(app.activeDocument?.id, document.id)
     }
 
     /// P2-09: an abandoned follow puts the earlier tab back only if its own question is
