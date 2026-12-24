@@ -37,16 +37,12 @@ linear: pending
      a tab linked to it.
 4. Full suite, PR, Codex review, merge. Mark P2-08 and P2-09 fixed in the findings list.
 
-   - One file operation at a time (round 4). A save, Save As, close, quit, outside-change
-     review or the showing of an already-open file is an operation. A file open or a recheck
-     that arrives while one runs, which happens when its question is on screen, waits until
-     the outermost operation ends. A watcher notice that arrives meanwhile becomes one recheck
-     of every document afterwards. On quit, what waited is dropped.
+   - An abandoned follow puts the earlier tab back only if the follow's own question still
+     holds the screen (round 4).
+   - Tried after round 4 and taken out after round 5: a guard that made file opens and
+     rechecks wait while a save, close or review was running (`6d6396b`, reverted).
 
 ## Risks
-- The guard delays opens and rechecks. If an operation never ended, they would never run;
-  every operation is a plain function call that returns, and the counter is lowered in a
-  `defer`.
 - The ownership check is used by every outside-change review. The existing tests for hard
   links and redirected links to another tab's file must stay green.
 
@@ -70,6 +66,24 @@ linear: pending
 - James, 2026-12-23, after round 4: "Add the guard". Chosen over waiving the Codex PASS and
   recording the round 4 findings as open. Five findings of rounds 2 to 4 came from the app
   handling a recheck or a file open while one of its own questions was on screen.
+
+- James, 2026-12-23, after round 5: "Remove guard, waive". The guard is reverted; the one-line
+  fix for the tab that is put back stays. James waives the Codex PASS for PR 30, as he did for
+  PR 28 and PR 29. What stays open is listed under Left open and goes into the findings list
+  in the docs PR.
+
+## Left open
+Not fixed by this change. Each needs the app to handle something while one of its own
+questions is on screen.
+- Codex round 4, P2-1: during a Save As's mixed-endings question a recheck can let a second tab
+  adopt the file the saving tab read. After a cancel both tabs record it. The second tab's
+  save is refused, but which tab is shown for the name depends on tab order. Also on `main`
+  in its own form (the rollback of this change restores the record).
+- Codex round 4, P2-2: a file opened while a Save As question is open gets its own tab, and
+  the Save As then writes to it and binds to it too. Also on `main`.
+- Codex round 5, outside the diff: the timed session backup can record a Save As's provisional
+  binding while its question is open, and a cancel does not correct the backup. Also before
+  this change in part.
 
 ## Proof
 evals.md, accepted by James in `1e8143a`. Red commit `93097d9`: the three tests fail and the
@@ -136,7 +150,9 @@ Full suite after the fix: 209 tests, 0 failures; `bash Scripts/check-plugins.sh`
 
 Codex round 4 (change review `ecc2d9b..015862a`, 125,876 tokens): FAIL, three P2 and two P3.
 James chose to add the guard. Failing tests in `e42e1c1` (84 fidelity tests run, the three
-below fail), fix in `6d6396b`.
+below fail), fix in `6d6396b`. After round 5 the guard was reverted: the first two findings
+below are open again (Left open), their two tests are removed, and the round 3 test
+`testATabCannotSaveOverAFileAnotherTabReadAfterACancelledSaveAs` is back. The third fix stays.
 - P2, after a cancelled Save As two tabs record one file, and tab order decides whether the
   name is refused: the recheck that let the second tab adopt the file now waits until the
   save has ended and the first tab's record is back. The round 3 test for the state after it
@@ -151,6 +167,14 @@ below fail), fix in `6d6396b`.
 - P3, two tests could accept an older "could not follow" message: they count only a new one.
 - P3, this plan said all four round 3 P2s were two tabs on one file: corrected above.
 Full suite after the fix: 211 tests, 0 failures; `bash Scripts/check-plugins.sh` exit 0.
+
+Codex round 5 (change review `015862a..98841d6`, 131,355 tokens): FAIL, three P2 and two P3,
+and one P2 outside the diff. All three P2s were in the guard: a deletion notice that waited
+lost its protective effect, a delayed open could show stale contents or make a second owner,
+and the queue drained re-entrantly. James chose to remove the guard and waive. The guard
+commit is reverted in full, so those three no longer apply. Both P3s were about the two guard
+tests, which are removed. The P2 outside the diff is under Left open.
+Full suite after the revert: 210 tests, 0 failures; `bash Scripts/check-plugins.sh` exit 0.
 
 ## Review budget
 Codex rounds: 8. This is a new change on merged code, so the count starts at 1.

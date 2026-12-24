@@ -38,8 +38,9 @@ and still records that file, the tab at that name cannot save over it. After tha
 or after the user answers a question that binds it to another file, the file at that name is
 an ordinary outside change to the tab that holds the name.
 
-A file open or a recheck that arrives while a save, a close or an outside-change review is
-running, for example while its question is on screen, waits until that operation ends.
+Not covered, and recorded as open findings: a recheck or a file open that the app handles
+while one of its own questions is on screen, and a session backup taken while a Save As
+question is open (plan.md, Left open).
 
 ## Out of scope
 P2-10 to P2-17, and everything the spec of `2026-12-23-p2-data-integrity` lists as not promised.
