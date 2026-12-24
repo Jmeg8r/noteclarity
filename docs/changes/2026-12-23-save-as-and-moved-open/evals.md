@@ -1,7 +1,7 @@
 ---
 change: 2026-12-23-save-as-and-moved-open
-status: draft
-accepted_by:
+status: accepted
+accepted_by: james
 risk: high
 note: written before any code commit on this branch; rows map to plan.md Proof; E1 finds the red commit by its subject
 ---
