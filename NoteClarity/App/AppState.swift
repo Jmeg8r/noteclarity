@@ -245,6 +245,8 @@ final class AppState: ObservableObject {
         let others = documents.filter { $0.id != excluded?.id }
         if let identity = ((try? FileStamp.of(file)) ?? nil)?.identity,
            let owner = others.first(where: { $0.disk?.stamp.identity == identity }) { return owner }
+        // Then the tab that sits at this very path, before one whose own path is a link to it.
+        if let holder = others.first(where: { $0.file == file }) { return holder }
         return others.first { $0.file.map { FileSaver.isSameFile($0, file) } ?? false }
     }
 
@@ -253,12 +255,16 @@ final class AppState: ObservableObject {
     private func activate(_ document: Document, openedAs url: URL) {
         guard let file = try? FileSaver.target(of: url), let own = document.file, own != file,
               !isStillNamed(own, file) else { return activate(document) }
+        // The file was moved onto a name another open tab holds. Neither tab is the
+        // file the user opened: one saves to the old name, the other read a file
+        // that is gone.
+        if let holder = documents.first(where: { $0.id != document.id && $0.file == file }) {
+            showToast("“\(url.lastPathComponent)” now holds the moved file of the open document “\(document.displayName)”, and is also open in the tab “\(holder.displayName)”. Close one of the two tabs, then open the file again.")
+            return
+        }
         handleExternalChange(document, .modified, at: file)
         if document.file == file {
             document.url = url
-            for displaced in documents where displaced.id != document.id && displaced.file == file {
-                displace(displaced)
-            }
             return activate(document)
         }
         // It could not follow, so it still saves to its old name and is not what
@@ -272,21 +278,6 @@ final class AppState: ObservableObject {
         guard let entry = ((try? FileStamp.of(name)) ?? nil)?.identity,
               let target = ((try? FileStamp.of(file)) ?? nil)?.identity else { return false }
         return entry == target
-    }
-
-    /// Another tab's file was moved onto this tab's name, so the file this tab read is
-    /// gone. It keeps its text as an unsaved, untitled copy: with no name, no file and
-    /// no watcher, nothing it does later can reach the file now at that name. Done
-    /// directly, not through an outside-change review, which could reload the text.
-    private func displace(_ document: Document) {
-        let name = document.displayName
-        document.fileWatcher = nil
-        document.url = nil
-        document.bind(to: nil, disk: nil)
-        document.fileState = .onDisk
-        document.isDirty = true
-        showToast("“\(name)” was replaced by the moved file of another open document. Its text is kept as an untitled copy; use Save As to keep it.")
-        scheduleSessionSave()
     }
 
     private func openOne(_ url: URL) {
@@ -729,10 +720,7 @@ final class AppState: ObservableObject {
                 && (document.file != snapshot.file || (document.disk != nil && snapshot.disk.stamp.links > 1))
             // Asked whatever the path and the bytes say: a hard link put at this
             // document's own path leads to the other tab's file just the same.
-            // A tab that merely sits at this path, having read a file that is no
-            // longer there, does not own what is there now.
-            if let other = openDocument(for: snapshot.file, otherThan: document),
-               other.disk == nil || other.disk?.stamp.identity == snapshot.disk.stamp.identity {
+            if openDocument(for: snapshot.file, otherThan: document) != nil {
                 document.isDirty = true
                 showToast("“\(document.displayName)” now leads to a file open in another tab. Use Save As to keep this text.")
                 scheduleSessionSave()
