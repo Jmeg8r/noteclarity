@@ -252,20 +252,41 @@ final class AppState: ObservableObject {
     /// moved since, the tab follows it, so saving does not recreate the old name.
     private func activate(_ document: Document, openedAs url: URL) {
         guard let file = try? FileSaver.target(of: url), let own = document.file, own != file,
-              !FileSaver.isSameFile(own, file) else { return activate(document) }
+              !isStillNamed(own, file) else { return activate(document) }
         handleExternalChange(document, .modified, at: file)
         if document.file == file {
             document.url = url
-            // A tab that was at this name has lost its file to the move: it is told,
-            // and keeps its text as unsaved.
             for displaced in documents where displaced.id != document.id && displaced.file == file {
-                handleExternalChange(displaced, .modified)
+                displace(displaced)
             }
             return activate(document)
         }
         // It could not follow, so it still saves to its old name and is not what
         // the user opened.
         showToast("“\(url.lastPathComponent)” is the moved file of the open document “\(document.displayName)”, which could not follow it. Close that tab and open the file again.")
+    }
+
+    /// True when `name` is itself an entry of `file` (the same path or a hard link).
+    /// A symbolic link put at the old name leads there too, but goes away with the link.
+    private func isStillNamed(_ name: URL, _ file: URL) -> Bool {
+        guard let entry = ((try? FileStamp.of(name)) ?? nil)?.identity,
+              let target = ((try? FileStamp.of(file)) ?? nil)?.identity else { return false }
+        return entry == target
+    }
+
+    /// Another tab's file was moved onto this tab's name, so the file this tab read is
+    /// gone. It keeps its text as an unsaved, untitled copy: with no name, no file and
+    /// no watcher, nothing it does later can reach the file now at that name. Done
+    /// directly, not through an outside-change review, which could reload the text.
+    private func displace(_ document: Document) {
+        let name = document.displayName
+        document.fileWatcher = nil
+        document.url = nil
+        document.bind(to: nil, disk: nil)
+        document.fileState = .onDisk
+        document.isDirty = true
+        showToast("“\(name)” was replaced by the moved file of another open document. Its text is kept as an untitled copy; use Save As to keep it.")
+        scheduleSessionSave()
     }
 
     private func openOne(_ url: URL) {
@@ -479,7 +500,8 @@ final class AppState: ObservableObject {
         let isOwn = own.map { FileSaver.isSameFile($0, destination.file) } ?? false
             || destination.expected?.identity == document.disk?.stamp.identity
         // Reviewing the file where it is now binds the document to it. That only
-        // stands if the save goes through, or the user chose to reload from there.
+        // stands if the save goes through, or the user chose to reload from there:
+        // this review always asks, also for a clean document with automatic reload on.
         // The review also sets whether the file mixes line endings; that goes back too.
         let binding = (file: document.file, disk: document.disk, mixed: document.hasMixedLineEndings)
         var wasReviewed = false
@@ -552,7 +574,7 @@ final class AppState: ObservableObject {
         // Read, not just stamped: sync tools can restore a changed file's old date.
         // Read in pieces, so a file saved past the open limit can be saved again.
         if let disk = document.disk, (try? FileSaver.version(of: file)) == disk { return true }
-        switch handleExternalChange(document, .modified, at: place) {
+        switch handleExternalChange(document, .modified, at: place, asksBeforeReload: place != nil) {
         case .same, .kept: return true
         case .reloaded, .unresolved: return false
         }
@@ -673,7 +695,8 @@ final class AppState: ObservableObject {
 
     @discardableResult
     private func handleExternalChange(_ document: Document, _ kind: FileWatcher.ChangeKind,
-                                      isReloadCommand: Bool = false, at place: URL? = nil) -> ExternalChangeOutcome {
+                                      isReloadCommand: Bool = false, at place: URL? = nil,
+                                      asksBeforeReload: Bool = false) -> ExternalChangeOutcome {
         guard !document.isHandlingExternalChange else { return .unresolved }   // kqueue vs didBecomeActive double-fire
         document.isHandlingExternalChange = true
         defer { document.isHandlingExternalChange = false }
@@ -742,7 +765,7 @@ final class AppState: ObservableObject {
             }
             // Never without asking when it is another file: reloading shows it and
             // keeping makes the next save write to it.
-            let reload = (!isOtherFile && !document.isDirty && settings.autoReloadCleanDocuments)
+            let reload = (!isOtherFile && !document.isDirty && settings.autoReloadCleanDocuments && !asksBeforeReload)
                 || promptReload(for: document, textChanged: textChanged, leadsTo: isOtherFile ? snapshot.file : nil)
             if reload {
                 if textChanged {

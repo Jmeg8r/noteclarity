@@ -769,8 +769,8 @@ final class FileFidelityTests: XCTestCase {
         XCTAssertTrue(app.save(first))
         XCTAssertEqual(try bytes(b), "edited A")
         XCTAssertFalse(FileManager.default.fileExists(atPath: a.path))
-        XCTAssertFalse(app.save(second), "the displaced tab cannot save over the first tab's file")
-        XCTAssertEqual(try bytes(b), "edited A")
+        XCTAssertNil(second.url, "the displaced tab has no name left to save to")
+        XCTAssertNil(second.file)
     }
 
     /// P2-09: a moved file that cannot be followed is not shown under its old binding.
