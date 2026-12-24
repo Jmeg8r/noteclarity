@@ -32,9 +32,17 @@ linear: pending
 - The ownership check is used by every outside-change review. The existing tests for hard
   links and redirected links to another tab's file must stay green.
 
+## Decisions
+- James, 2026-12-23: yes to the behaviour when file A is moved onto open file B's name and B is
+  opened. A's tab follows its file and takes B's name; B's tab is told its file was replaced
+  and keeps its text as unsaved; if A's tab cannot follow, no tab is activated and a message
+  says why.
+
 ## Proof
-evals.md. Prototype, uncommitted: the three tests fail on `main` at `e50b583` and pass with the
-fix; full suite 201 tests, 0 failures.
+evals.md, accepted by James in `1e8143a`. Red commit `93097d9`: the three tests fail and the
+control `testOpeningAFileThatWasMovedFollowsIt` passes (74 tests run in the fidelity class).
+Fix commit `c0bbb8e`: full suite 201 tests, 0 failures; `bash Scripts/check-plugins.sh` exit 0;
+`check-red.sh` exit 0.
 
 ## Review budget
 Codex rounds: 8. This is a new change on merged code, so the count starts at 1.
