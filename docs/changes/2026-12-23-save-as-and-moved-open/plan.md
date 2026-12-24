@@ -22,8 +22,14 @@ linear: pending
    - `activate(_:openedAs:)` shows the tab only if it followed the file. If the tab cannot
      follow (the file is over the open limit, or cannot be read), nothing is activated and a
      message says why. If another open tab holds that name, it does not try to follow: nothing
-     is activated and a message says to close one of the two tabs (round 2; rounds 0 and 1 made
-     the tab follow and took the name from the other tab).
+     is activated and a message says to close one of the two tabs (round 2). Before that the
+     tab followed: at first the other tab was only marked unsaved and kept its name, and after
+     round 1 it lost its name and became an untitled copy. This check comes before the
+     hard-link shortcut (round 3).
+   - Only one open tab may claim a file (round 3). The "open in another tab" check runs again
+     after a reload question returns, before the text or the binding changes. A save does not
+     take its unchanged-file shortcut when another tab is bound to the path or read the file
+     now there. The old name counts as still there only when no link is on the way to it.
    - The "open in another tab" check is as on `main`: any other tab that holds the file, by
      device and inode, by path or by link, blocks binding to it (round 2; before that a tab
      that merely sat at the path did not block).
@@ -94,6 +100,25 @@ commit's `testOpeningANameAnotherTabsFileWasMovedOntoFollowsTheFile` is now
 `testOpeningANameAnotherTabsFileWasMovedOntoIsRefused`; `check-red.sh` runs at the red commit,
 where the old name still exists.
 Full suite after the fix: 205 tests, 0 failures; `bash Scripts/check-plugins.sh` exit 0.
+
+Codex round 3 (change review `81e479c..ecc2d9b`, 129,478 tokens): FAIL, three P2 and two P3,
+and one P2 outside the diff. All four P2s are two tabs with a claim on one file. Failing tests
+in `5961f54` (82 fidelity tests run, the four below fail), fix in `ce8aed8`.
+- P2, a hard link at the old name bypasses the refusal: the refusal comes first.
+  `testOpeningAHeldNameIsRefusedWhenTheOldNameIsAHardLink`.
+- P2, another tab takes the name during the reload question: the check runs again after the
+  question, and the tab that was showing is put back.
+  `testAFollowIsAbandonedWhenAnotherTabTakesTheNameDuringTheQuestion`.
+- P2, a cancelled Save As leaves a second tab able to save over the moved file: a save no
+  longer skips the review when another tab claims the file. The rollback stays.
+  `testATabCannotSaveOverAFileAnotherTabReadAfterACancelledSaveAs`.
+- P2 (outside the diff, also on `main`), a linked folder at the old name stops the follow:
+  the old name must resolve to itself. `testOpeningAMovedFileFollowsItPastALinkedFolderAtTheOldName`.
+- P3, the refusal test could accept another test's message: it counts only a message made by
+  its own open, and fails if a question is asked.
+- P3, this plan misstated what rounds 0 and 1 did to the other tab: corrected above. The
+  comment on `activate(_:openedAs:)` now covers refusal and a failed follow.
+Full suite after the fix: 209 tests, 0 failures; `bash Scripts/check-plugins.sh` exit 0.
 
 ## Review budget
 Codex rounds: 8. This is a new change on merged code, so the count starts at 1.
