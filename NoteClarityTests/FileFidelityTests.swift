@@ -729,6 +729,282 @@ final class FileFidelityTests: XCTestCase {
         XCTAssertTrue(try bytes(a).contains("mine"))
     }
 
+    /// P2-08: the review of the moved file must not leave its answer on the document.
+    func testAFailedSaveAsDoesNotSwitchOffTheMixedEndingsQuestion() throws {
+        let mixed = "a\r\nb\n"
+        let a = try file("flag.txt", mixed)
+        let document = try open(a)
+        try edit(document, to: "mine\n")
+        let b = folder.appendingPathComponent("flag-moved.txt")
+        try FileManager.default.moveItem(at: a, to: b)
+        let handle = try FileHandle(forWritingTo: b)
+        try handle.write(contentsOf: Data("a\nb\n".utf8))
+        try handle.truncate(atOffset: 4)
+        try handle.close()
+        XCTAssertEqual(chmod(b.path, 0o444), 0)
+        app.askReload = { _, _ in false }
+        var askedMixed = 0
+        app.confirmMixedEndingsSave = { _ in askedMixed += 1; return false }
+        XCTAssertFalse(app.saveAs(document, to: b))
+        XCTAssertEqual(askedMixed, 0, "the moved file has one ending, and it is read-only")
+        try Data(mixed.utf8).write(to: a)
+        XCTAssertFalse(app.save(document))
+        XCTAssertEqual(askedMixed, 1)
+        XCTAssertEqual(try bytes(a), mixed)
+    }
+
+    /// P2-09: the name is another open tab's, so neither tab is shown as the opened file,
+    /// and the tab at that name cannot save over the moved file.
+    func testOpeningANameAnotherTabsFileWasMovedOntoIsRefused() throws {
+        let a = try file("mover.txt", "from A")
+        let b = try file("target.txt", "from B")
+        let first = try open(a)
+        let second = try open(b)
+        let third = try open(file("bystander.txt", "x"))
+        XCTAssertEqual(rename(a.path, b.path), 0)
+        app.askReload = { _, _ in XCTFail("nothing is asked when the name is refused"); return false }
+        let earlier = Set(app.toasts.map(\.id))
+        app.open(urls: [b])
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        XCTAssertEqual(app.activeDocument?.id, third.id)
+        XCTAssertEqual(first.file?.lastPathComponent, "mover.txt")
+        XCTAssertEqual(first.url?.lastPathComponent, "mover.txt")
+        XCTAssertEqual(first.currentText, "from A")
+        XCTAssertEqual(second.file?.lastPathComponent, "target.txt")
+        XCTAssertEqual(second.url?.lastPathComponent, "target.txt")
+        XCTAssertEqual(second.currentText, "from B")
+        XCTAssertTrue(app.toasts.contains { !earlier.contains($0.id) && $0.text.contains("Close one of the two tabs") },
+                      "the user is told why nothing opened")
+        // An untitled document's Save would open a panel.
+        guard second.url != nil else { return }
+        try edit(second, to: "B edited")
+        XCTAssertFalse(app.save(second))
+        XCTAssertEqual(try bytes(b), "from A")
+    }
+
+    /// P2-09: a hard link put back at the old name does not get the moved file's tab shown
+    /// for a name another tab holds.
+    func testOpeningAHeldNameIsRefusedWhenTheOldNameIsAHardLink() throws {
+        let a = try file("hard-a.txt", "from A")
+        let b = try file("hard-b.txt", "from B")
+        let first = try open(a)
+        let second = try open(b)
+        let third = try open(file("hard-other.txt", "x"))
+        XCTAssertEqual(rename(a.path, b.path), 0)
+        XCTAssertEqual(Darwin.link(b.path, a.path), 0)
+        app.askReload = { _, _ in XCTFail("nothing is asked when the name is refused"); return false }
+        let earlier = Set(app.toasts.map(\.id))
+        app.open(urls: [b])
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        XCTAssertEqual(app.activeDocument?.id, third.id)
+        XCTAssertEqual(first.file?.lastPathComponent, "hard-a.txt")
+        XCTAssertEqual(second.file?.lastPathComponent, "hard-b.txt")
+        XCTAssertTrue(app.toasts.contains { !earlier.contains($0.id) && $0.text.contains("Close one of the two tabs") })
+    }
+
+    /// P2-09: a tab that takes the name while the follow's question is open stops the follow,
+    /// so two tabs are never bound to one path.
+    func testAFollowIsAbandonedWhenAnotherTabTakesTheNameDuringTheQuestion() throws {
+        let a = try file("race-a.txt", "from A")
+        let b = try file("race-b.txt", "from B")
+        let first = try open(a)
+        let second = try open(b)
+        let third = try open(file("race-other.txt", "x"))
+        try edit(first, to: "first's edit")
+        let handle = try FileHandle(forWritingTo: a)
+        try handle.write(contentsOf: Data("changed A".utf8))
+        try handle.close()
+        let c = folder.appendingPathComponent("race-c.txt")
+        XCTAssertEqual(rename(a.path, c.path), 0)
+        var asked = 0
+        app.askReload = { _, _ in
+            asked += 1
+            XCTAssertEqual(rename(b.path, c.path), 0)
+            XCTAssertEqual(symlink(c.path, b.path), 0)
+            self.app.recheckAllDocumentsForExternalChanges()
+            return false
+        }
+        let earlier = Set(app.toasts.map(\.id))
+        app.open(urls: [c])
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        XCTAssertEqual(asked, 1)
+        XCTAssertTrue(app.toasts.contains { !earlier.contains($0.id) && $0.text.contains("could not follow") })
+        XCTAssertEqual(second.file?.lastPathComponent, "race-c.txt", "the other tab took the file at that name")
+        XCTAssertEqual(first.file?.lastPathComponent, "race-a.txt")
+        XCTAssertEqual(first.url?.lastPathComponent, "race-a.txt")
+        XCTAssertEqual(first.currentText, "first's edit")
+        XCTAssertEqual(app.activeDocument?.id, third.id)
+    }
+
+    /// P2-08: a cancelled Save As puts back what the document read. A tab that came to
+    /// record the same file meanwhile cannot save over it.
+    func testATabCannotSaveOverAFileAnotherTabReadAfterACancelledSaveAs() throws {
+        let a = try file("dup-a.txt", "template\n")
+        let b = try file("dup-b.txt", "template\n")
+        let first = try open(a)
+        let second = try open(b)
+        try edit(first, to: "first's edit\n")
+        try edit(second, to: "second's edit\n")
+        XCTAssertEqual(rename(a.path, b.path), 0)
+        try Data("x\r\ny\n".utf8).write(to: a)
+        app.askReload = { _, _ in false }
+        var asked = 0
+        app.confirmMixedEndingsSave = { _ in
+            asked += 1
+            self.app.recheckAllDocumentsForExternalChanges()
+            return false
+        }
+        XCTAssertFalse(app.saveAs(first, to: a))
+        XCTAssertEqual(asked, 1)
+        app.confirmMixedEndingsSave = { _ in XCTFail("the second tab's save stops before this"); return false }
+        XCTAssertFalse(app.save(second))
+        XCTAssertEqual(try bytes(b), "template\n")
+    }
+
+    /// P2-09: an abandoned follow puts the earlier tab back only if its own question is
+    /// what took the screen; a tab shown since then stays.
+    func testAnAbandonedFollowDoesNotHideATabShownDuringTheQuestion() throws {
+        let a = try file("shown-a.txt", "from A")
+        let b = try file("shown-b.txt", "from B")
+        let first = try open(a)
+        _ = try open(b)
+        let fourth = try open(file("shown-d.txt", "d"))
+        _ = try open(file("shown-other.txt", "x"))
+        try edit(first, to: "first's edit")
+        let handle = try FileHandle(forWritingTo: a)
+        try handle.write(contentsOf: Data("changed A".utf8))
+        try handle.close()
+        let c = folder.appendingPathComponent("shown-c.txt")
+        XCTAssertEqual(rename(a.path, c.path), 0)
+        app.askReload = { _, _ in
+            XCTAssertEqual(rename(b.path, c.path), 0)
+            self.app.activate(fourth)
+            return false
+        }
+        app.open(urls: [c])
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        XCTAssertEqual(first.file?.lastPathComponent, "shown-a.txt")
+        XCTAssertEqual(app.activeDocument?.id, fourth.id)
+    }
+
+    /// P2-09: a folder moved away and linked back is not the document's file still being
+    /// at its old name.
+    func testOpeningAMovedFileFollowsItPastALinkedFolderAtTheOldName() throws {
+        let old = folder.appendingPathComponent("old-dir")
+        try FileManager.default.createDirectory(at: old, withIntermediateDirectories: false)
+        let a = old.appendingPathComponent("note.txt")
+        try Data("text".utf8).write(to: a)
+        let document = try open(a)
+        _ = try open(file("dir-other.txt", "x"))
+        let new = folder.appendingPathComponent("new-dir")
+        try FileManager.default.moveItem(at: old, to: new)
+        try FileManager.default.createSymbolicLink(at: old, withDestinationURL: new)
+        app.open(urls: [new.appendingPathComponent("note.txt")])
+        waitUntil { self.app.activeDocument?.id == document.id }
+        XCTAssertEqual(document.file?.deletingLastPathComponent().lastPathComponent, "new-dir")
+        XCTAssertEqual(document.url?.deletingLastPathComponent().lastPathComponent, "new-dir")
+    }
+
+    /// P2-09: a recheck does not bind the moved file's tab to a name another tab holds,
+    /// reached through a symbolic link left at the old name.
+    func testARecheckDoesNotBindATabToANameAnotherTabHolds() throws {
+        let a = try file("recheck-a.txt", "from A")
+        let b = try file("recheck-b.txt", "from B")
+        let first = try open(a)
+        let second = try open(b)
+        let third = try open(file("recheck-other.txt", "x"))
+        XCTAssertEqual(rename(a.path, b.path), 0)
+        try FileManager.default.createSymbolicLink(at: a, withDestinationURL: b)
+        app.askReload = { _, _ in false }
+        app.recheckAllDocumentsForExternalChanges()
+        XCTAssertEqual(first.file?.lastPathComponent, "recheck-a.txt")
+        XCTAssertEqual(second.file?.lastPathComponent, "recheck-b.txt")
+        app.open(urls: [b])
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        XCTAssertEqual(app.activeDocument?.id, third.id)
+        XCTAssertEqual(second.url?.lastPathComponent, "recheck-b.txt")
+        XCTAssertEqual(second.currentText, "from B")
+    }
+
+    /// P2-09: the tab that sits at the opened name comes before a tab whose old name
+    /// has become a symbolic link to it.
+    func testOpeningANameShowsItsOwnTabBeforeOneLinkedToIt() throws {
+        let a = try file("alias-a.txt", "from A")
+        let b = try file("alias-b.txt", "from B")
+        let first = try open(a)
+        let second = try open(b)
+        _ = try open(file("alias-other.txt", "x"))
+        try FileManager.default.removeItem(at: a)
+        try FileManager.default.createSymbolicLink(at: a, withDestinationURL: b)
+        try Data("replaced B".utf8).write(to: b, options: .atomic)
+        app.askReload = { _, _ in false }
+        app.open(urls: [b])
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        XCTAssertEqual(app.activeDocument?.id, second.id)
+        XCTAssertEqual(second.file?.lastPathComponent, "alias-b.txt")
+        XCTAssertEqual(second.url?.lastPathComponent, "alias-b.txt")
+        XCTAssertEqual(first.file?.lastPathComponent, "alias-a.txt")
+        XCTAssertEqual(first.url?.lastPathComponent, "alias-a.txt")
+    }
+
+    /// P2-09: a moved file that cannot be followed is not shown under its old binding.
+    func testOpeningAMovedFileThatCannotBeFollowedDoesNotShowTheOldTab() throws {
+        let a = try file("big.txt", "abcdefgh")
+        let document = try open(a)
+        let other = try open(file("elsewhere-tab.txt", "x"))
+        let b = folder.appendingPathComponent("big-moved.txt")
+        try FileManager.default.moveItem(at: a, to: b)
+        let limit = TextFileReader.sizeLimit
+        TextFileReader.sizeLimit = 4
+        defer { TextFileReader.sizeLimit = limit }
+        let earlier = Set(app.toasts.map(\.id))
+        app.open(urls: [b])
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        XCTAssertEqual(app.activeDocument?.id, other.id)
+        XCTAssertEqual(document.url?.lastPathComponent, "big.txt")
+        XCTAssertEqual(document.file?.lastPathComponent, "big.txt")
+        XCTAssertTrue(app.toasts.contains { !earlier.contains($0.id) && $0.text.contains("could not follow") },
+                      "the user is told why nothing opened")
+    }
+
+    /// P2-09: a symbolic link left at the old name is not the document's file still being there.
+    func testOpeningAMovedFileFollowsItPastASymlinkLeftAtTheOldName() throws {
+        let a = try file("linked-old.txt", "text")
+        let document = try open(a)
+        _ = try open(file("linked-other.txt", "x"))
+        let b = folder.appendingPathComponent("linked-new.txt")
+        try FileManager.default.moveItem(at: a, to: b)
+        try FileManager.default.createSymbolicLink(at: a, withDestinationURL: b)
+        app.open(urls: [b])
+        waitUntil { self.app.activeDocument?.id == document.id }
+        XCTAssertEqual(document.url?.lastPathComponent, "linked-new.txt")
+        try FileManager.default.removeItem(at: a)
+        try edit(document, to: "edited")
+        XCTAssertTrue(app.save(document))
+        XCTAssertEqual(try bytes(b), "edited")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: a.path))
+    }
+
+    /// P2-08: a Save As onto the document's own moved file never reloads without asking,
+    /// even a clean document with automatic reload on.
+    func testSaveAsOntoItsOwnMovedFileAsksBeforeReloadingACleanDocument() throws {
+        let a = try file("clean-old.txt", "old text")
+        let document = try open(a)
+        let b = folder.appendingPathComponent("clean-new.txt")
+        try FileManager.default.moveItem(at: a, to: b)
+        let handle = try FileHandle(forWritingTo: b)
+        try handle.write(contentsOf: Data("new text".utf8))
+        try handle.close()
+        XCTAssertTrue(app.settings.autoReloadCleanDocuments)
+        var asked = 0
+        app.askReload = { _, _ in asked += 1; return false }
+        XCTAssertTrue(app.saveAs(document, to: b))
+        XCTAssertEqual(asked, 1)
+        XCTAssertEqual(document.currentText, "old text")
+        XCTAssertEqual(try bytes(b), "old text")
+        XCTAssertEqual(document.url?.lastPathComponent, "clean-new.txt")
+    }
+
     func testAFileSavedPastTheOpenLimitCanBeSavedAgain() throws {
         let url = try file("grown.txt", "abc")
         let document = try open(url)

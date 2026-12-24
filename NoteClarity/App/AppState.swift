@@ -245,18 +245,61 @@ final class AppState: ObservableObject {
         let others = documents.filter { $0.id != excluded?.id }
         if let identity = ((try? FileStamp.of(file)) ?? nil)?.identity,
            let owner = others.first(where: { $0.disk?.stamp.identity == identity }) { return owner }
+        // Then the tab that sits at this very path, before one whose own path is a link to it.
+        if let holder = others.first(where: { $0.file == file }) { return holder }
         return others.first { $0.file.map { FileSaver.isSameFile($0, file) } ?? false }
     }
 
     /// Shows the tab that already holds a file the user opened. If that file was
     /// moved since, the tab follows it, so saving does not recreate the old name.
+    /// A tab that cannot follow, or whose file landed on a name another tab holds,
+    /// is not shown: a message says why.
     private func activate(_ document: Document, openedAs url: URL) {
-        if let file = try? FileSaver.target(of: url), let own = document.file, own != file,
-           !FileSaver.isSameFile(own, file) {
-            handleExternalChange(document, .modified, at: file)
-            if document.file == file { document.url = url }
+        guard let file = try? FileSaver.target(of: url), let own = document.file, own != file else {
+            return activate(document)
         }
-        activate(document)
+        // The file was moved onto a name another open tab holds. Neither tab is the
+        // file the user opened: one saves to the old name, the other read a file
+        // that is gone. Asked before the hard-link shortcut, which a link put back
+        // at the old name would take.
+        if let holder = documents.first(where: { $0.id != document.id && $0.file == file }) {
+            showToast("“\(url.lastPathComponent)” now holds the moved file of the open document “\(document.displayName)”, and is also open in the tab “\(holder.displayName)”. Close one of the two tabs, then open the file again.")
+            return
+        }
+        guard !isStillNamed(own, file) else { return activate(document) }
+        // The review activates the document to ask about it.
+        let shown = activeDocument
+        handleExternalChange(document, .modified, at: file)
+        if document.file == file {
+            document.url = url
+            return activate(document)
+        }
+        // Only if the review is what took the screen, and nothing was shown since.
+        if let shown, shown.id != document.id, activeID == document.id,
+           documents.contains(where: { $0.id == shown.id }) { activate(shown) }
+        // It could not follow, so it still saves to its old name and is not what
+        // the user opened.
+        showToast("“\(url.lastPathComponent)” is the moved file of the open document “\(document.displayName)”, which could not follow it. Close that tab and open the file again.")
+    }
+
+    /// True when `name` is itself an entry of `file` (the same path or a hard link).
+    /// A symbolic link put at the old name, or at a folder on the way to it, leads
+    /// there too, but goes away with the link.
+    private func isStillNamed(_ name: URL, _ file: URL) -> Bool {
+        guard (try? FileSaver.target(of: name)) == name else { return false }
+        guard let entry = ((try? FileStamp.of(name)) ?? nil)?.identity,
+              let target = ((try? FileStamp.of(file)) ?? nil)?.identity else { return false }
+        return entry == target
+    }
+
+    /// Another tab that is bound to this very path, or that read the file now there.
+    /// Narrower than `openDocument`: a tab whose own path is a link to it does not count.
+    private func claimant(of file: URL, otherThan document: Document) -> Document? {
+        let identity = ((try? FileStamp.of(file)) ?? nil)?.identity
+        return documents.first {
+            $0.id != document.id
+                && ($0.file == file || (identity != nil && $0.disk?.stamp.identity == identity))
+        }
     }
 
     private func openOne(_ url: URL) {
@@ -470,16 +513,22 @@ final class AppState: ObservableObject {
         let isOwn = own.map { FileSaver.isSameFile($0, destination.file) } ?? false
             || destination.expected?.identity == document.disk?.stamp.identity
         // Reviewing the file where it is now binds the document to it. That only
-        // stands if the save goes through, or the user chose to reload from there.
-        let binding = (file: document.file, disk: document.disk)
+        // stands if the save goes through, or the user chose to reload from there:
+        // this review always asks, also for a clean document with automatic reload on.
+        // The review also sets whether the file mixes line endings; that goes back too.
+        let binding = (file: document.file, disk: document.disk, mixed: document.hasMixedLineEndings)
+        var wasReviewed = false
         if destination.expected != nil, isOwn {
+            wasReviewed = true
             guard settleOutsideChange(document, at: destination.file) else { return false }
             destination = Destination(destination.file, in: destination.folder, replacing: document.disk)
         }
         guard write(document, to: destination, as: url) else {
-            if document.file != binding.file {
+            if wasReviewed {
+                let hasMoved = document.file != binding.file
                 document.bind(to: binding.file, disk: binding.disk)
-                startWatching(document)
+                document.hasMixedLineEndings = binding.mixed
+                if hasMoved { startWatching(document) }
             }
             return false
         }
@@ -537,8 +586,11 @@ final class AppState: ObservableObject {
               (try? FileStamp.of(file)) ?? nil != nil else { return true }
         // Read, not just stamped: sync tools can restore a changed file's old date.
         // Read in pieces, so a file saved past the open limit can be saved again.
-        if let disk = document.disk, (try? FileSaver.version(of: file)) == disk { return true }
-        switch handleExternalChange(document, .modified, at: place) {
+        // Unchanged since this document read it, unless another tab claims it too:
+        // then the review below refuses.
+        if let disk = document.disk, (try? FileSaver.version(of: file)) == disk,
+           claimant(of: file, otherThan: document) == nil { return true }
+        switch handleExternalChange(document, .modified, at: place, asksBeforeReload: place != nil) {
         case .same, .kept: return true
         case .reloaded, .unresolved: return false
         }
@@ -659,7 +711,8 @@ final class AppState: ObservableObject {
 
     @discardableResult
     private func handleExternalChange(_ document: Document, _ kind: FileWatcher.ChangeKind,
-                                      isReloadCommand: Bool = false, at place: URL? = nil) -> ExternalChangeOutcome {
+                                      isReloadCommand: Bool = false, at place: URL? = nil,
+                                      asksBeforeReload: Bool = false) -> ExternalChangeOutcome {
         guard !document.isHandlingExternalChange else { return .unresolved }   // kqueue vs didBecomeActive double-fire
         document.isHandlingExternalChange = true
         defer { document.isHandlingExternalChange = false }
@@ -692,12 +745,14 @@ final class AppState: ObservableObject {
                 && (document.file != snapshot.file || (document.disk != nil && snapshot.disk.stamp.links > 1))
             // Asked whatever the path and the bytes say: a hard link put at this
             // document's own path leads to the other tab's file just the same.
-            if openDocument(for: snapshot.file, otherThan: document) != nil {
+            let refusesForAnotherTab = { [self] () -> Bool in
+                guard openDocument(for: snapshot.file, otherThan: document) != nil else { return false }
                 document.isDirty = true
                 showToast("“\(document.displayName)” now leads to a file open in another tab. Use Save As to keep this text.")
                 scheduleSessionSave()
-                return .unresolved
+                return true
             }
+            if refusesForAnotherTab() { return .unresolved }
             // Touched, relinked or re-permissioned, but the same bytes: unsaved edits
             // are no less valid, so there is nothing to ask.
             if !isReloadCommand, !isOtherFile, snapshot.disk.digest == document.disk?.digest {
@@ -725,8 +780,12 @@ final class AppState: ObservableObject {
             }
             // Never without asking when it is another file: reloading shows it and
             // keeping makes the next save write to it.
-            let reload = (!isOtherFile && !document.isDirty && settings.autoReloadCleanDocuments)
+            let reloadsUnasked = !isOtherFile && !document.isDirty && settings.autoReloadCleanDocuments && !asksBeforeReload
+            let reload = reloadsUnasked
                 || promptReload(for: document, textChanged: textChanged, leadsTo: isOtherFile ? snapshot.file : nil)
+            // Another tab may have taken the file while the question was open. Asked
+            // again before the text or the binding changes.
+            if !reloadsUnasked, refusesForAnotherTab() { return .unresolved }
             if reload {
                 if textChanged {
                     let controller = controller(for: document)
