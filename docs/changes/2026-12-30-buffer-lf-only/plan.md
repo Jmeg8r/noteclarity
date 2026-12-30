@@ -56,7 +56,7 @@ calls it.
 
 Rows 7 and 8 have no test and say why. The count of 9 is of rows in this table; the search
 behind it is the one for direct writers (3) plus the overrides in `CodeTextView.swift`.
-Each test drives one method, as the last column says; none is an end-to-end run of the app.
+The tests call the methods the last column names; none is an end-to-end run of the app.
 
 ## Files that change
 - `NoteClarityTests/BufferLFTests.swift` (new): eleven tests, seven red on `e64f8c1` and
@@ -76,7 +76,8 @@ Each test drives one method, as the last column says; none is an end-to-end run 
 1. Tests → verify: `check-red.sh` exits 0 (seven red at a behaviour assertion, four controls
    pass, on `e64f8c1`). If a test cannot be made to fail there, stop and report it: the
    finding is then not as read.
-2. The three controller functions and the delegate → verify: the six buffer tests pass.
+2. The three controller functions and the three `CodeTextView` entry points → verify: the
+   six buffer tests pass.
 3. Find and Replace → verify: the two Replace tests pass.
 4. Draft positions → verify: the old-draft test and the `TextModelTests` test pass.
 5. Findings list → verify: E5.

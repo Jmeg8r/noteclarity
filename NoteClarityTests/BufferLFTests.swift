@@ -183,6 +183,18 @@ final class BufferLFTests: XCTestCase {
         try need(arrived("xxaZbZcyy", in: controller), "Replace All did not expand the template into the buffer")
         expect(units(controller.text), units("xx a-Z\n\nb-Z\n\nc yy\n"), "a template holds CRLF and CR as LF, and text outside the scope is untouched")
         expect(app.findState.scopeRange, NSRange(location: 3, length: 11), "the scope covers exactly the expanded text")
+
+        // A CRLF already in the buffer, written past the editor's own functions. The X is
+        // outside the selection and must stay outside the scope after a replacement.
+        controller.replaceAllUndoable("")
+        controller.textView.textStorage?.replaceCharacters(in: NSRange(location: 0, length: 0), with: "a\r\nbX")
+        try need(units(controller.text) == units("a\r\nbX"), "the fixture's CRLF did not reach the buffer")
+        find("a", replace: "c", scope: NSRange(location: 0, length: 4))
+        app.replaceAll()
+        try need(arrived("cbX", in: controller), "Replace All did not put the replacement in the buffer")
+        find("X", replace: "Y", scope: app.findState.scopeRange)
+        app.replaceAll()
+        expect(units(controller.text), units("c\nbX"), "a second Replace All does not reach text outside the selection")
     }
 
     // MARK: - P2-22: text inserted directly
@@ -201,10 +213,16 @@ final class BufferLFTests: XCTestCase {
                            replacementRange: NSRange(location: NSNotFound, length: 0))
         try need(view.hasMarkedText(), "the text in progress was committed at once")
         try need(arrived("abcABghi", in: controller), "the text in progress did not replace the selection")
+        expect(units(controller.text), units("abcA\nBghi"), "an input method's text in progress holds CRLF as LF")
         expect(view.selectedRange(), NSRange(location: 5, length: 0), "the caret in the text in progress is after its line ending")
-        view.insertText("A\r\nB", replacementRange: NSRange(location: NSNotFound, length: 0))
-        try need(arrived("abcABghi", in: controller), "the commit did not leave the text once")
-        expect(units(controller.text), units("abcA\nBghi"), "an input method's text holds CRLF as LF, once")
+        view.setMarkedText(NSAttributedString(string: "C\rD"), selectedRange: NSRange(location: 2, length: 0),
+                           replacementRange: NSRange(location: NSNotFound, length: 0))
+        try need(view.hasMarkedText() && arrived("abcCDghi", in: controller), "the attributed text in progress did not replace the earlier one")
+        expect(units(controller.text), units("abcC\nDghi"), "attributed text in progress holds a lone CR as LF")
+        view.insertText("Z\r\nY", replacementRange: NSRange(location: NSNotFound, length: 0))
+        try need(!view.hasMarkedText(), "the commit left text in progress")
+        try need(arrived("abcZYghi", in: controller), "the commit did not replace the text in progress once")
+        expect(units(controller.text), units("abcZ\nYghi"), "an input method's committed text holds CRLF as LF, once")
     }
 
     func testTextReadFromAPasteboardHoldsNoCarriageReturn() throws {
@@ -231,6 +249,15 @@ final class BufferLFTests: XCTestCase {
             try need(arrived(letters, in: controller), "text beside the selections was lost, or the pasteboard's text did not arrive")
             expect(units(controller.text), units(result), "text read over two selections holds CRLF as LF")
         }
+
+        // AppKit's own read, which picks the pasteboard type itself.
+        controller.replaceAllUndoable("0")
+        controller.textView.setSelectedRange(NSRange(location: 0, length: 0))
+        pasteboard.clearContents()
+        try need(pasteboard.setString(Self.dirty, forType: .string), "could not fill the test's pasteboard")
+        try need(controller.textView.readSelection(from: pasteboard), "the editor refused the pasteboard")
+        try need(arrived("pqrst0", in: controller), "the pasteboard's text did not reach the buffer")
+        expect(units(controller.text), units(Self.clean + "0"), "text AppKit reads with a type of its own choosing holds CRLF and CR as LF")
     }
 
     // MARK: - The functions that write the buffer directly
@@ -252,6 +279,11 @@ final class BufferLFTests: XCTestCase {
         controller.replaceRangeUndoable(NSRange(location: 0, length: 0), with: Self.dirty)
         try need(arrived("pqrst0", in: controller), "replaceRangeUndoable did not insert the text")
         expect(units(controller.text), units(Self.clean + "0"), "replaceRangeUndoable holds CRLF and CR as LF")
+        let undo = try XCTUnwrap(controller.textView.undoManager)
+        undo.undo()
+        try need(units(controller.text) == units("0"), "undo did not restore the text before the replacement")
+        undo.redo()
+        expect(units(controller.text), units(Self.clean + "0"), "redo puts the converted text back")
 
         controller.replaceAllUndoable(Self.dirty)
         try need(arrived("pqrst", in: controller), "replaceAllUndoable did not set the text")

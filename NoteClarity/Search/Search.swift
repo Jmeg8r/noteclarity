@@ -171,6 +171,9 @@ extension AppState {
             cursor = NSMaxRange(m.range)
         }
         result += ns.substring(with: NSRange(location: cursor, length: NSMaxRange(scope) - cursor))
+        // The text between the matches comes from the buffer and is converted with the rest
+        // by the editor; the scope below is counted on that same text.
+        result = LineEnding.normalizeToLF(result)
         c.replaceRangeUndoable(scope, with: result)
         if findState.options.inSelection {
             findState.scopeRange = NSRange(location: scope.location, length: (result as NSString).length)

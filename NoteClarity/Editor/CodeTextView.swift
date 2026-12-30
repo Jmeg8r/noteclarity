@@ -144,17 +144,24 @@ final class CodeTextView: NSTextView {
                             replacementRange: replacementRange)
     }
 
-    /// Paste, a drop and a system service all read their text here. AppKit is given a
-    /// pasteboard that already holds the converted text.
+    /// The two names AppKit uses for plain text. Its untyped read picks the older one.
+    private static let plainTextTypes: Set<NSPasteboard.PasteboardType> =
+        [.string, NSPasteboard.PasteboardType("NSStringPboardType")]
+
+    /// Plain text from a pasteboard (paste, and AppKit's reads for a drop or a service) is
+    /// read here. AppKit is given a pasteboard that already holds the converted text.
+    /// Other pasteboard types are passed on as they are.
     override func readSelection(from pboard: NSPasteboard, type: NSPasteboard.PasteboardType) -> Bool {
-        guard type == .string, let text = pboard.string(forType: .string), Self.holdsCarriageReturn(text) else {
+        guard Self.plainTextTypes.contains(type),
+              let text = pboard.string(forType: type) ?? pboard.string(forType: .string),
+              Self.holdsCarriageReturn(text) else {
             return super.readSelection(from: pboard, type: type)
         }
         let converted = NSPasteboard(name: NSPasteboard.Name("nc-converted-\(UUID().uuidString)"))
         defer { converted.releaseGlobally() }
         converted.clearContents()
         guard converted.setString(LineEnding.normalizeToLF(text), forType: .string) else { return false }
-        return super.readSelection(from: converted, type: type)
+        return super.readSelection(from: converted, type: .string)
     }
 
     // MARK: Current line highlight
