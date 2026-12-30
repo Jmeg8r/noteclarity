@@ -46,7 +46,7 @@ not a URL load, so the rule list never sees it. `RTCPeerConnection` exists in th
 view.
 
 - **Evidence:** `webview.swift` loads a page with the app's exact rule list and web view
-  settings. The page's `fetch` to `https://example.invalid` fails; that host never resolves,
+  settings. The page's `fetch` to `https://example.invalid/x` fails; that host never resolves,
   so the failure alone does not show that the rule blocked it. A UDP listener on loopback
   then receives STUN packets from the page (20 bytes, magic cookie `21 12 a4 42`). A
   control packet proved the listener worked first.
@@ -160,7 +160,7 @@ then enables it and stores a grant.
 - **P3-04 (fixed by PR 28)** A save now compares the file's stamp and contents with what the
   document last read before it writes, so an unseen outside change is not written over. It
   is asked about when the document has unsaved edits; a clean document can reload it without
-  asking, and identical contents are accepted silently. As found: Save does not compare the
+  asking, and unchanged bytes of the same file are accepted silently. As found: Save does not compare the
   file's modification date with the last known one (`AppState.swift:393-430`), and `pauseForOwnWrite` cancels a pending change notice
   (`FileWatcher.swift:57`). An outside change within about 300 ms of a save, or on a volume
   where the watcher gets no events, is overwritten without a prompt. Read only. The watcher
@@ -257,9 +257,9 @@ with the fix that was tried for them). Each needs the app to handle something wh
 its own questions is on screen.
 
 - **P2-18 A recheck during a Save As question can give a second tab the file the saving tab
-  read.** After a cancel both tabs record that file. The second tab's save is refused, but
-  which tab is shown for the name depends on the order the tabs were opened in
-  (`AppState.swift`, `saveAs` and `recheckAllDocumentsForExternalChanges`).
+  read.** After a cancel both tabs record that file. The second tab's save is refused, and
+  opening the name shows the second tab if it was opened first, and otherwise refuses with a
+  message (`AppState.swift`, `saveAs` and `recheckAllDocumentsForExternalChanges`).
 - **P2-19 A file opened while a Save As question is open gets its own tab, and the Save As
   then writes to it.** Both tabs are then bound to one path (`AppState.swift`, `saveAs` and
   `finishOpen`). Also on `main` before PR 30.
