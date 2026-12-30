@@ -48,6 +48,16 @@ same code (PR 33, head `2da63aa`; the commit after it changed documents only).
    text-checking replacement methods. The list is not known to be complete; that is why
    the guard is at the save. Until a reload, a lone CR from such a path is a line break
    on screen that the line count does not see.
+6. **Convert first (James, 2026-12-30: "Convert first").** Before one of the app's own
+   edits acts on a buffer that holds a carriage return, the whole buffer is converted as
+   one undoable change: `EditorController.convertCarriageReturnsInBuffer`, called by the
+   private `replace` (plugins, replace all) and by Find and Replace before it looks for
+   matches. The selection, the bookmarks, the range of the edit and the Find scope move to
+   the same text. It does nothing while an input method's text is in progress; Find and
+   Replace then beeps and makes no replacement. Reason: converting a piece of text beside
+   unconverted text joined two line endings into one or split one into two (Codex rounds 2
+   and 3). A search for a carriage return in such a buffer finds nothing, because the
+   buffer has just been converted.
 
 ## The write paths, from a search of the code (10)
 | # | Path | Where | What a test drives |
@@ -110,6 +120,8 @@ list (E5), P6 the count of direct writers (E6), P7 Codex (E7).
   twice. The conversion moved to the three `CodeTextView` entry points, before AppKit
   starts. The first version's statement that the tests had settled this was wrong: its
   pasteboard test used one selection only.
+- **Convert first (Codex round 3, P2).** See decision 6. Its cases are inside the accepted
+  tests; no test was added.
 - A bookmark saved on a line the draft does not have is dropped when positions are moved
   (round 1, P2): it pointed at nothing, and moving it could overflow.
 - The tests gained cases inside the eleven accepted tests (two selections, an input

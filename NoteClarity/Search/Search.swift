@@ -143,8 +143,20 @@ extension AppState {
         findState.message = "\(matches.count) match\(matches.count == 1 ? "" : "es") selected"
     }
 
+    /// A replacement works on a buffer without carriage returns: one that holds any is
+    /// converted first. False when that was not possible (an input method's text is in
+    /// progress); the replacement is then not made.
+    private func bufferIsConverted(_ c: EditorController) -> Bool {
+        c.convertCarriageReturnsInBuffer()
+        guard !CodeTextView.holdsCarriageReturn(c.text) else {
+            NSSound.beep()
+            return false
+        }
+        return true
+    }
+
     func replaceCurrent() {
-        guard let c = activeController else { return }
+        guard let c = activeController, bufferIsConverted(c) else { return }
         guard let (regex, matches, _) = allMatches() else { return }
         let sel = c.textView.selectedRange()
         if let m = matches.first(where: { $0.range == sel }) {
@@ -156,7 +168,7 @@ extension AppState {
     }
 
     func replaceAll() {
-        guard let c = activeController else { return }
+        guard let c = activeController, bufferIsConverted(c) else { return }
         guard let (regex, matches, scope) = allMatches() else { return }
         guard !matches.isEmpty else {
             findState.message = "No matches"
@@ -171,9 +183,6 @@ extension AppState {
             cursor = NSMaxRange(m.range)
         }
         result += ns.substring(with: NSRange(location: cursor, length: NSMaxRange(scope) - cursor))
-        // The text between the matches comes from the buffer and is converted with the rest
-        // by the editor; the scope below is counted on that same text.
-        result = LineEnding.normalizeToLF(result)
         c.replaceRangeUndoable(scope, with: result)
         if findState.options.inSelection {
             findState.scopeRange = NSRange(location: scope.location, length: (result as NSString).length)

@@ -164,6 +164,16 @@ final class BufferLFTests: XCTestCase {
         try need(arrived("onewone", in: controller), "Replace did not expand the template into the buffer")
         expect(units(controller.text), units("one w\n\u{0301} one\n"), "a regex template holds CRLF as LF")
         expect(controller.caretOffset, 7, "the caret is after the expanded template as the buffer holds it")
+
+        // A buffer that holds carriage returns: the two line endings stay two.
+        controller.replaceAllUndoable("")
+        controller.textView.textStorage?.replaceCharacters(in: NSRange(location: 0, length: 0), with: "a\r\r\nb")
+        try need(units(controller.text) == units("a\r\r\nb"), "the fixture's line endings did not reach the buffer")
+        find("(\\r\\n)", replace: "$1", regex: true)
+        controller.textView.setSelectedRange(NSRange(location: 2, length: 2))
+        app.replaceCurrent()
+        try need(arrived("ab", in: controller), "Replace lost text")
+        expect(units(controller.text), units("a\n\nb"), "Replace keeps each line ending as one LF")
     }
 
     func testReplaceAllLeavesNoCarriageReturnAndKeepsItsScope() throws {
@@ -200,6 +210,18 @@ final class BufferLFTests: XCTestCase {
         find("X", replace: "Y", scope: app.findState.scopeRange)
         app.replaceAll()
         expect(units(controller.text), units("c\nbX"), "a second Replace All does not reach text outside the selection")
+
+        // Replacing a line ending with itself keeps the number of line endings, also when
+        // the buffer holds carriage returns: two here, then one.
+        for (raw, pattern, kept) in [("a\r\r\nb", "(\\r\\n)", "a\n\nb"), ("a\r\nb", "(\\r)", "a\nb")] {
+            controller.replaceAllUndoable("")
+            controller.textView.textStorage?.replaceCharacters(in: NSRange(location: 0, length: 0), with: raw)
+            try need(units(controller.text) == units(raw), "the fixture's line endings did not reach the buffer")
+            find(pattern, replace: "$1", regex: true)
+            app.replaceAll()
+            try need(arrived("ab", in: controller), "Replace All lost text")
+            expect(units(controller.text), units(kept), "Replace All keeps each line ending as one LF")
+        }
     }
 
     // MARK: - P2-22: text inserted directly
@@ -290,6 +312,21 @@ final class BufferLFTests: XCTestCase {
         undo.redo()
         expect(units(controller.text), units(Self.clean + "0"), "redo puts the converted text back")
 
+        // A buffer that already holds carriage returns is converted before the replacement,
+        // with the bookmark and the range of the replacement on the same text, as one undo group.
+        let raw = "a\r\n\u{0301}b\rc\nfunc f()"
+        controller.replaceAllUndoable("")
+        controller.textView.textStorage?.replaceCharacters(in: NSRange(location: 0, length: 0), with: raw)
+        try need(units(controller.text) == units(raw), "the fixture's line endings did not reach the buffer")
+        controller.document.lineMarkers.bookmarks = [2]
+        controller.replaceRangeUndoable(NSRange(location: 8, length: 4), with: "FUNC")
+        try need(arrived("abcFUNCf", in: controller), "the replacement did not happen")
+        expect(units(controller.text), units("a\n\u{0301}b\nc\nFUNC f()"), "the buffer is converted and the replacement is on the text it named")
+        expect(controller.document.lineMarkers.bookmarks.sorted(), [3], "the bookmark is on the line it was on")
+        // Everything in this test is one run-loop turn, which the undo manager would undo as
+        // a whole, so this undoes the last group inside it: the conversion with the replacement.
+        undo.undoNestedGroup()
+        expect(units(controller.text), units(raw), "the conversion and the replacement are one undo group")
         controller.replaceAllUndoable(Self.dirty)
         try need(arrived("pqrst", in: controller), "replaceAllUndoable did not set the text")
         expect(units(controller.text), units(Self.clean), "replaceAllUndoable holds CRLF and CR as LF")

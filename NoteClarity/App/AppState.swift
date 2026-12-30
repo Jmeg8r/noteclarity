@@ -188,6 +188,13 @@ final class AppState: ObservableObject {
                   let scope = self.findState.scopeRange else { return }
             self.findState.scopeRange = SearchEngine.adjustScope(scope, editedRange: range, delta: delta, isExact: isExact)
         }
+        c.onBufferConverted = { [weak self, weak document] before in
+            guard let self, let document, document.id == self.activeID,
+                  let scope = self.findState.scopeRange else { return }
+            let start = LineEnding.offsetAfterNormalizing(scope.location, in: before)
+            let end = LineEnding.offsetAfterNormalizing(scope.location + scope.length, in: before)
+            self.findState.scopeRange = NSRange(location: start, length: end - start)
+        }
         c.onSelectionChange = { [weak self, weak document] in
             guard let self, let document, document.id == self.activeID else { return }
             self.selectionChanged()
