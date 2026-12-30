@@ -133,6 +133,14 @@ final class TextFidelityTests: XCTestCase {
         return try XCTUnwrap(plugin.context)
     }
 
+    /// Runs plugin script and throws if it did not finish: a JavaScript exception is logged
+    /// by the host, not raised, and would otherwise look like the editor ignoring the call.
+    private func run(_ source: String, in context: JSContext) throws {
+        context.exception = nil
+        let finished = context.evaluateScript("(function () { \(source); return true; })()")
+        try need(context.exception == nil && finished?.toBool() == true, "plugin script did not complete: \(source)")
+    }
+
     private var sessionURL: URL { AppState.supportDirectory.appendingPathComponent("session.json") }
 
     /// Saves the session, keeps only the tabs for `urls` in it, closes them and restores.
@@ -173,21 +181,21 @@ final class TextFidelityTests: XCTestCase {
         let controller = try XCTUnwrap(document.controller)
         let context = try writingPlugin()
 
-        context.evaluateScript("noteclarity.editor.setText('a\\r\\nb\\rc\\n')")
+        try run("noteclarity.editor.setText('a\\r\\nb\\rc\\n')", in: context)
         expect(units(controller.text), units("a\nb\nc\n"), "setText holds CRLF and CR as LF")
 
         controller.textView.setSelectedRange(NSRange(location: 0, length: 1))
-        context.evaluateScript("noteclarity.editor.replaceSelection('x\\r\\ny\\rz')")
+        try run("noteclarity.editor.replaceSelection('x\\r\\ny\\rz')", in: context)
         expect(units(controller.text), units("x\ny\nz\nb\nc\n"), "replaceSelection holds CRLF and CR as LF")
 
-        context.evaluateScript("noteclarity.editor.setText('one')")
-        context.evaluateScript("noteclarity.editor.insertAt(0, 'p\\r\\nq\\r')")
+        try run("noteclarity.editor.setText('one')", in: context)
+        try run("noteclarity.editor.insertAt(0, 'p\\r\\nq\\r')", in: context)
         expect(units(controller.text), units("p\nq\none"), "insertAt holds CRLF and CR as LF")
 
         // A combining mark after the line ending must not hide it from the conversion.
-        context.evaluateScript("noteclarity.editor.setText('x\\r\\n\\u0301y')")
+        try run("noteclarity.editor.setText('x\\r\\n\\u0301y')", in: context)
         expect(units(controller.text), [120, 10, 769, 121], "CRLF before a combining mark becomes one LF")
-        context.evaluateScript("noteclarity.editor.setText('w\\r\\u0301z')")
+        try run("noteclarity.editor.setText('w\\r\\u0301z')", in: context)
         expect(units(controller.text), [119, 10, 769, 122], "CR before a combining mark becomes one LF")
     }
 
@@ -198,7 +206,7 @@ final class TextFidelityTests: XCTestCase {
         controller.textView.setSelectedRange(NSRange(location: 2, length: 3))
 
         // Six UTF-16 units arrive (a surrogate pair, CR, LF, y, z); five are inserted.
-        context.evaluateScript("noteclarity.editor.replaceSelection('\\uD83D\\uDE00\\r\\nyz')")
+        try run("noteclarity.editor.replaceSelection('\\uD83D\\uDE00\\r\\nyz')", in: context)
 
         expect(units(controller.text), units("01\u{1F600}\nyz56789"), "the text is inserted as LF")
         expect(controller.caretOffset, 7, "the caret is after the text as inserted")
@@ -210,12 +218,14 @@ final class TextFidelityTests: XCTestCase {
         try need(document.lineEnding == .crlf, "the fixture did not open as a CRLF document")
         let context = try writingPlugin()
 
-        context.evaluateScript("noteclarity.editor.insertAt(0, 'x\\r\\ny\\r\\n')")
+        try run("noteclarity.editor.insertAt(0, 'x\\r\\ny\\r\\n')", in: context)
+        // The insertion happened, in whichever line-ending form: the save is what is judged.
+        try need(LineEnding.normalizeToLF(document.currentText) == "x\ny\na\nb\n", "the plugin's text is not in the buffer")
         try save(document)
         expect(try bytes(url), Array("x\r\ny\r\na\r\nb\r\n".utf8), "the save writes CRLF only")
 
         // The same with a combining mark straight after a line ending.
-        context.evaluateScript("noteclarity.editor.setText('x\\r\\n\\u0301y\\n')")
+        try run("noteclarity.editor.setText('x\\r\\n\\u0301y\\n')", in: context)
         try save(document)
         expect(try bytes(url), [120, 13, 10, 0xCC, 0x81, 121, 13, 10], "CRLF before a combining mark is written once")
     }

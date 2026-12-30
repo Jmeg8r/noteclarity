@@ -190,7 +190,7 @@ enum LanguageRules {
         var lineStarts: [Int] = [0]
         var search = full
         while true {
-            let r = ns.range(of: "\n", options: [], range: search)
+            let r = ns.range(of: "\n", options: .literal, range: search)
             if r.location == NSNotFound { break }
             lineStarts.append(r.location + 1)
             search = NSRange(location: r.location + 1, length: ns.length - r.location - 1)

@@ -147,6 +147,14 @@ terminator, and so does a CRLF already in the buffer; a lone CR is copied. Befor
 change a CRLF in the buffer was written with a doubled CR unless a combining mark followed
 it, and an LF before a combining mark was not converted at all. LF output is unchanged.
 
+**Line counting.** The three places that count lines by searching for LF (the editor's line
+starts and its count of new lines in an edit, in `EditorController.swift`, and the symbol
+list's line starts in `LanguageRules.swift`) search literally too. They had the same
+weakness, and once a CRLF before a combining mark became one LF they missed it, which
+moved line numbers, symbols and bookmarks by one (Codex round 4 on PR 33). Other searches
+for a line ending in the app (first-line language detection, and the paste and typed-input
+checks in `CodeTextView.swift`) are not changed here; the last two are P2-22.
+
 `FileEncoding` gets a list of the encodings offered for new files, which is the five
 existing cases. `SettingsView` uses that list; `StatusBarView` keeps using all cases.
 

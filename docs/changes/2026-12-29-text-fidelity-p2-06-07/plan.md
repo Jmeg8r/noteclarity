@@ -23,6 +23,9 @@ are the spec's.
 - `NoteClarity/App/AppState.swift`: the save check in `write` (R9); `SessionDoc.noBOM` and
   its use in `saveSession` and `restoreSession` (R8).
 - `NoteClarity/UI/SettingsView.swift`: the default-encoding picker uses the new-file list.
+- `NoteClarity/Editor/EditorController.swift`, `NoteClarity/Highlighting/LanguageRules.swift`:
+  the three line-counting searches compare literally (added after Codex round 4).
+- `NoteClarityTests/IntegrityRegressionTests.swift`: the line-counting regression test.
 - `README.md`: the encodings row and one sentence on R9.
 - `docs/reviews/2026-12-22-adversarial-review.md`: P2-06 and P2-07 marked fixed by PR 33;
   the two older gaps Codex reported on PR 33 added as open (spec C9).

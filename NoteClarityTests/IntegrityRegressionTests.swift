@@ -24,6 +24,27 @@ final class IntegrityRegressionTests: XCTestCase {
         XCTAssertTrue(doc.isDirty, "closing in the same run-loop must prompt to save")
     }
 
+    func testALineEndingBeforeACombiningMarkStillStartsALine() {
+        // CRLF then a combining accent: once the CRLF is one LF, every line counter must
+        // still see that LF, or line numbers, symbols and bookmarks slip by one.
+        let text = LineEnding.normalizeToLF("/* x\r\n\u{301}y */\r\nfunc f() {}\r\nfunc g() {}")
+        XCTAssertEqual(Array(text.utf16).filter { $0 == 10 }.count, 3)
+        let doc = Document(url: nil, text: text, encoding: .utf8, lineEnding: .crlf, language: .swift)
+        let editor = EditorController(document: doc, initialText: doc.pendingText)
+        doc.controller = editor
+        XCTAssertEqual(editor.lineStarts, [0, 5, 11, 23])
+        XCTAssertEqual(editor.status().lineCount, 4)
+        let symbols = LanguageRules.extractSymbols(from: text, language: .swift)
+        XCTAssertEqual(symbols.filter { ["f", "g"].contains($0.name) }.map(\.line), [3, 4])
+        // A bookmark on the third line (index 2) sits on `func f`.
+        XCTAssertEqual((text as NSString).substring(with: NSRange(location: editor.lineStarts[2], length: 6)), "func f")
+        // An edit that adds a line before the mark is counted too.
+        doc.lineMarkers.bookmarks = [2]
+        editor.replaceRangeUndoable(NSRange(location: 0, length: 0), with: "n\n\u{301}")
+        XCTAssertEqual(editor.lineStarts.count, 5)
+        XCTAssertEqual(doc.lineMarkers.bookmarks, [3])
+    }
+
     func testTwoEditsInOneRunLoopKeepLineIndexCurrent() {
         let doc = Document(url: nil, text: "a\nb\nc", encoding: .utf8, lineEnding: .lf, language: .plaintext)
         let editor = EditorController(document: doc, initialText: doc.pendingText)

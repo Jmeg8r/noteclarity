@@ -20,6 +20,11 @@ touches:
   - NoteClarity/PluginSystem/PluginInstance.swift
   - NoteClarity/App/AppState.swift
   - NoteClarity/UI/StatusBarView.swift
+  - NoteClarity/UI/SettingsView.swift
+  - NoteClarity/Editor/EditorController.swift
+  - NoteClarity/Highlighting/LanguageRules.swift
+  - NoteClarityTests/IntegrityRegressionTests.swift
+  - README.md
   - NoteClarityTests/TextModelTests.swift
   - NoteClarityTests/PluginPolicyTests.swift
   - docs/reviews/2026-12-22-adversarial-review.md
