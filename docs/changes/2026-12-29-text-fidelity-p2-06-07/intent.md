@@ -7,12 +7,12 @@ accepted_by:
 linear: APPS-90
 source: conversation
 build: not-started
-chatprd:
-chatprd_pushed_at:
-chatprd_pushed_sha256:
-chatprd_review:
-chatprd_review_status: not-run:not-on-allowlist
-chatprd_review_attempts: 0
+chatprd: aaa558a1-b1a5-4191-b248-f97fbbe6ac15
+chatprd_pushed_at: 2026-12-30T05:15:46.481Z
+chatprd_pushed_sha256: 87387db5a1785e1d3c702868b274fac05bb479b43a6ae58013019285fc13e8f4
+chatprd_review: 493d763a-97dd-4200-bdba-b74f957aea55
+chatprd_review_status: ok
+chatprd_review_attempts: 1
 risk: high
 risk_reason: "It changes which bytes a save writes for UTF-16 files and for text a plugin inserted; if it breaks, a save can add or change bytes the user never touched."
 touches:
@@ -48,7 +48,8 @@ buffer holds LF only, and a save writes the document's one line ending. The care
 `replaceSelection` sits at the end of the inserted text.
 
 A UTF-16 file opened without a byte-order mark is saved without one, and one opened with a
-mark keeps it. Opening such a file and saving it unedited leaves its bytes identical.
+mark keeps it. Opening such a file and saving it unedited leaves its bytes identical. A file
+with mixed line endings is the exception: the question PR 28 added comes first, as today.
 
 ## Affected users and systems
 Anyone who saves a BOM-less UTF-16 file, or who runs a plugin that inserts text copied from a
@@ -74,6 +75,13 @@ it already sees LF text. Files with mixed line endings keep the question PR 28 a
 - A new test calls `setText`, `replaceSelection` and `insertAt` from a plugin with CRLF and
   lone CR text and finds no carriage return in the buffer. It fails on `56e9ee4` and passes
   after the fix.
+- A new test opens a UTF-16 file from disk and saves it unedited through the app's own open
+  and save path, once without a byte-order mark and once with one, in LE and BE. The bytes on
+  disk are identical before and after. The BOM-less cases fail on `56e9ee4`.
+- A new test has a plugin insert CRLF text into a CRLF document and saves it: every line
+  ending in the saved bytes is CRLF, with no lone CR or LF. A second assertion checks that
+  after `replaceSelection` with CRLF text the caret is at the selection start plus the
+  length of the text as the buffer holds it.
 - `bash Scripts/test.sh` ends with `** TEST SUCCEEDED **` and at least the 210 tests that
   pass on `56e9ee4`.
 
@@ -82,3 +90,13 @@ it already sees LF text. Files with mixed line endings keep the question PR 28 a
   form for a file that has a mark. For the spec.
 - Whether an older build can read a session file that names a new encoding value. For the
   spec.
+
+ChatPRD reviewed this draft on 2026-12-30 (review 493d763a-97dd-4200-bdba-b74f957aea55, attempt 1):
+- F1 edit: added a success signal that opens and saves UTF-16 files, with and without a mark, through the app's file path.
+- F2 edit: added a success signal for the saved line endings after a plugin insert and for the caret after `replaceSelection`.
+- F3 rejected: session restore and the encoding menu are unspecified — both are already listed under Open questions for the spec.
+- F4 rejected: neither defect is reproduced yet — the draft says so, and each success signal requires its test to fail on `56e9ee4` first.
+- F5 rejected: the exclusions of the referenced spec are not copied in — that spec is in this repo, and a copy here would be a second source to keep in step.
+- F6 edit: Proposed outcome now says a mixed-line-ending file gets PR 28's question first.
+- F7 question: whether a user can choose BOM-less UTF-16 for a file with a mark, and how the menu names the forms; already under Open questions.
+- F8 question: whether an older build must read a session file written after this change; already under Open questions.
