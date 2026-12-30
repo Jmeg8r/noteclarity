@@ -11,6 +11,7 @@ risk: medium
 risk_reason: "A save can recreate a file at a name the user just moved it from, and a reopened tab can become a different file, so the next edit and save go to a file the user did not choose."
 touches:
   - NoteClarity/App/AppState.swift
+  - NoteClarity/UI/TabBarView.swift
   - NoteClarityTests/SavingQuestionTests.swift
   - NoteClarityTests/SessionReopenTests.swift
   - README.md
@@ -47,13 +48,14 @@ save copies them from the file as it is at the write, or leaves them where they 
   window is open. When closing the last window started the quit, there is no window to show it
   in, so the next quit can recreate the file without the user having read it. (James ruled the
   same way for another message on 2026-12-30, `2026-12-29-text-fidelity-p2-06-07`, C10.)
-- **R2** A tab without unsaved edits reopens with the file it had, found by its path or by the
-  name it was opened with. If neither leads to that file, the tab is not reopened and a message
-  says so. A file saved anew at the same path counts as the same file, unless it has other hard
-  links, which is the rule for an open tab too. Sessions that did not record the file reopen by
-  name, as before.
+- **R2** A tab without unsaved edits reopens with the file it had, looked for by device
+  and inode at its path and under the name it was opened with. If it is at neither, a file saved
+  anew at that path is taken, unless it has other hard links, which is the rule for an open tab
+  too. Otherwise the tab is not reopened and a message says so. Sessions that did not record the
+  file and its version reopen by name, as before.
 - **R3** The earlier spec says what the app does with tags and access lists: they are kept, and
-  adding one does not stop the save.
+  adding one before the write starts does not stop the save, unless an access rule takes away
+  what the save needs.
 
 ## Not in this change
 - A plain Save (not from a question) still recreates a missing file at once. That is promised by

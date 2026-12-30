@@ -229,8 +229,8 @@ Saving (PR 28, `docs/changes/2026-12-23-p2-data-integrity`):
   collides with another open tab, or the file is over the open limit, the tab is shown without
   following the file, and saving recreates the old name (`AppState.swift`, `activate(_:openedAs:)`).
 - **P2-10 (fixed by PR 36) A file renamed away during the close or quit question is recreated.**
-  Save now stops with a message unless the tab was already marked as missing its file before
-  the first question. As found: Choosing Save
+  Save now stops unless the tab was already marked as missing its file before the first
+  question, with a message while a main window is open. As found: Choosing Save
   writes a new file at the old name; the renamed file keeps the old contents.
 - **P2-11 (fixed by PR 36) Restoring a session re-reads an unedited document by its name.** It
   is now read from the file the tab had, when the session recorded that file; older sessions

@@ -37,7 +37,7 @@ Permissions, tags and access lists are kept as they are on the file when it is w
 an access rule changed before the write has noted the file's change time, also while a question
 is open, is kept and does not stop the save, unless the rule takes away what the save needs. A
 change after that, up to the last check, stops it. The permission bits are part of the stamp, so
-changing them while the save's own question is open does stop it. (Corrected 2026-12-30, finding
+bits that differ from the stamp when the write checks them stop it. (Corrected 2026-12-30, finding
 P2-12: this section used to say a changed tag always stops the save.)
 
 Not promised, and not to be raised as defects of this change:
