@@ -85,7 +85,7 @@ final class EditorController: NSObject {
         tv.textStorage?.delegate = self
 
         suppressEditCallbacks = true
-        tv.string = initialText
+        tv.string = LineEnding.normalizeToLF(initialText)
         suppressEditCallbacks = false
         recomputeLineStarts()
 
@@ -113,7 +113,7 @@ final class EditorController: NSObject {
     /// Non-undoable full replacement for initial load / session restore.
     func setTextProgrammatic(_ s: String) {
         suppressEditCallbacks = true
-        textView.string = s
+        textView.string = LineEnding.normalizeToLF(s)
         suppressEditCallbacks = false
         textView.undoManager?.removeAllActions()
         generation += 1
@@ -129,11 +129,18 @@ final class EditorController: NSObject {
 
     /// Undoable replacement routed through the standard NSTextView change pipeline.
     func replaceRangeUndoable(_ range: NSRange, with s: String) {
+        replace(range, with: s, exactly: true)
+    }
+
+    /// Every write of the text view's text is in this file and converts its text, so the
+    /// buffer holds no carriage return whatever the caller passed.
+    private func replace(_ range: NSRange, with text: String, exactly: Bool) {
+        let s = LineEnding.normalizeToLF(text)
         // Not NSIntersectionRange: it turns an empty range at the end into {0, 0}.
         let start = min(range.location, utf16Length)
         let clamped = NSRange(location: start, length: min(range.length, utf16Length - start))
         guard textView.shouldChangeText(in: clamped, replacementString: s) else { return }
-        isReplacingExactly = true
+        isReplacingExactly = exactly
         textView.textStorage?.replaceCharacters(in: clamped, with: s)
         isReplacingExactly = false
         textView.didChangeText()
@@ -409,6 +416,18 @@ extension EditorController: NSTextViewDelegate, NSTextStorageDelegate {
         guard charRange.length > 0, NSMaxRange(charRange) <= ns.length else { return [] }
         index?.pointee = -1   // no pre-selected item; typing continues naturally
         return WordCompletion.matches(for: ns.substring(with: charRange), in: wordCache)
+    }
+
+    /// AppKit asks here before a change of its own (typing, an input method, a drop, a
+    /// system service). Text that holds a carriage return is refused and put in converted.
+    func textView(_ textView: NSTextView, shouldChangeTextIn range: NSRange,
+                  replacementString: String?) -> Bool {
+        guard let text = replacementString,
+              (text as NSString).range(of: "\r", options: .literal).location != NSNotFound else { return true }
+        replace(range, with: text, exactly: false)
+        let end = min(range.location, utf16Length) + (LineEnding.normalizeToLF(text) as NSString).length
+        textView.setSelectedRange(NSRange(location: min(end, utf16Length), length: 0))
+        return false
     }
 
     func textViewDidChangeSelection(_ notification: Notification) {
