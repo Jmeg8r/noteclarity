@@ -315,6 +315,21 @@ which fixes it:
   the saved positions unchanged, so a CR that becomes an LF adds a line above a bookmark
   and a CRLF that becomes an LF takes a unit from before the cursor.
 
+Open, reported by Codex round 7 on PR 34 and left by it (James, 2026-12-30: "Waive and
+merge"). Codex checked the byte sequences in memory; neither was reproduced in a running
+app. Neither loses text.
+
+- **P2-26 A save can take a file one byte past the 50 MB open limit.** The save converts a
+  lone CR in a CRLF document to CRLF, one byte more. A file that was at the limit is then
+  refused on open, reload and session restore (`TextFileReader.swift`, `sizeLimit`;
+  `LineEnding.textForSave` does not look at the limit). The file itself is intact.
+- **P2-27 The mark-gained message can give a reason that no longer holds.** For a BOM-less
+  UTF-16 document, `write` asks `textForSave` again under the marked encoder, which can
+  then choose the converted text; the message still says the text would not be read back
+  without a mark (`AppState.swift`, `write`). The saved file is correct.
+- Also from that round, P3: no test drives the three places in `write` that ask
+  `textForSave` again (the marked form, Convert to UTF-8, the lossy save).
+
 ## Found in the old checkout, already fixed on `main`
 
 Confirmed on `a3e73f2` unless noted. They are fixed between `a3e73f2` and `9c09dc0`; which of
