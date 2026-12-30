@@ -313,20 +313,19 @@ final class BufferLFTests: XCTestCase {
         expect(units(controller.text), units(Self.clean + "0"), "redo puts the converted text back")
 
         // A buffer that already holds carriage returns is converted before the replacement,
-        // with the bookmark and the range of the replacement on the same text, as one undo group.
+        // with the bookmark and the range of the replacement on the same text. A new editor,
+        // so its undo manager holds nothing but this change.
         let raw = "a\r\n\u{0301}b\rc\nfunc f()"
-        controller.replaceAllUndoable("")
-        controller.textView.textStorage?.replaceCharacters(in: NSRange(location: 0, length: 0), with: raw)
-        try need(units(controller.text) == units(raw), "the fixture's line endings did not reach the buffer")
-        controller.document.lineMarkers.bookmarks = [2]
-        controller.replaceRangeUndoable(NSRange(location: 8, length: 4), with: "FUNC")
-        try need(arrived("abcFUNCf", in: controller), "the replacement did not happen")
-        expect(units(controller.text), units("a\n\u{0301}b\nc\nFUNC f()"), "the buffer is converted and the replacement is on the text it named")
-        expect(controller.document.lineMarkers.bookmarks.sorted(), [3], "the bookmark is on the line it was on")
-        // Everything in this test is one run-loop turn, which the undo manager would undo as
-        // a whole, so this undoes the last group inside it: the conversion with the replacement.
-        undo.undoNestedGroup()
-        expect(units(controller.text), units(raw), "the conversion and the replacement are one undo group")
+        let fresh = try editor("convert-first.txt", "0")
+        fresh.textView.textStorage?.replaceCharacters(in: NSRange(location: 0, length: 1), with: raw)
+        try need(units(fresh.text) == units(raw), "the fixture's line endings did not reach the buffer")
+        fresh.document.lineMarkers.bookmarks = [2]
+        fresh.replaceRangeUndoable(NSRange(location: 8, length: 4), with: "FUNC")
+        try need(arrived("abcFUNCf", in: fresh), "the replacement did not happen")
+        expect(units(fresh.text), units("a\n\u{0301}b\nc\nFUNC f()"), "the buffer is converted and the replacement is on the text it named")
+        expect(fresh.document.lineMarkers.bookmarks.sorted(), [3], "the bookmark is on the line it was on")
+        try XCTUnwrap(fresh.textView.undoManager).undo()
+        expect(units(fresh.text), units(raw), "undo restores the text before the conversion and the replacement")
         controller.replaceAllUndoable(Self.dirty)
         try need(arrived("pqrst", in: controller), "replaceAllUndoable did not set the text")
         expect(units(controller.text), units(Self.clean), "replaceAllUndoable holds CRLF and CR as LF")
