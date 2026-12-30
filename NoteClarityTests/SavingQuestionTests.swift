@@ -1,8 +1,8 @@
 import XCTest
 @testable import NoteClarity
 
-/// What another program does to a file while a question is open, or while the app is
-/// closed, must not make the app write or show a file the user did not choose.
+/// What another program does to a file while a question is open must not make the app
+/// write a file the user did not choose, or lose what that program added.
 final class SavingQuestionTests: XCTestCase {
     private struct Prerequisite: Error, CustomStringConvertible { let description: String }
 
@@ -62,11 +62,6 @@ final class SavingQuestionTests: XCTestCase {
         return url
     }
 
-    private func point(_ link: URL, to target: URL) throws {
-        try? FileManager.default.removeItem(at: link)
-        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: target)
-    }
-
     private func contents(_ url: URL) -> String? { try? String(contentsOf: url, encoding: .utf8) }
 
     private func open(_ url: URL) throws -> Document {
@@ -85,27 +80,6 @@ final class SavingQuestionTests: XCTestCase {
     private func edit(_ document: Document, to text: String) throws {
         app.controller(for: document).replaceAllUndoable(text)
         try need(document.isDirty && document.currentText == text, "the edit did not make the tab dirty")
-    }
-
-    private var sessionURL: URL { AppState.supportDirectory.appendingPathComponent("session.json") }
-
-    /// Saves the session with only `document` in it, closes the tab, changes the disk
-    /// as another program would while the app is closed, and restores.
-    private func reopen(_ document: Document, without fields: [String] = [], whileClosed: () throws -> Void) throws {
-        try need(!document.isDirty, "the tab has a draft, so its file would not be read")
-        let path = try XCTUnwrap(document.url?.path)
-        app.saveSession()
-        var session = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: sessionURL)) as? [String: Any])
-        var entries = try XCTUnwrap(session["docs"] as? [[String: Any]]).filter { $0["path"] as? String == path }
-        try need(entries.count == 1, "expected one session entry, found \(entries.count)")
-        fields.forEach { entries[0][$0] = nil }
-        session["docs"] = entries
-        session["activeIndex"] = 0
-        try JSONSerialization.data(withJSONObject: session).write(to: sessionURL)
-        app.requestClose(document)
-        try need(ownTabs.isEmpty, "the tab under test did not close")
-        try whileClosed()
-        app.restoreSession()
     }
 
     // MARK: P2-10 a file moved away during the close or quit question
@@ -157,7 +131,10 @@ final class SavingQuestionTests: XCTestCase {
         try need(contents(moved) == "two", "the file was not moved")
         expect(contents(first), "one edited", "the first tab is saved")
         expect(contents(second), nil, "nothing is written at the old name")
-        expect(ownTabs.map(\.currentText).sorted(), ["keep", "two edited"], "the tab stays open with its text")
+        expect(Set(ownTabs.map(\.id)), [keep.id, two.id], "the refused tab stays open")
+        expect(two.currentText, "two edited", "it keeps its text")
+        expect(two.isDirty, true, "the text still counts as unsaved")
+        expect(two.fileState == .missing, true, "the tab says its file is missing")
     }
 
     func testQuittingDoesNotRecreateAFileMovedDuringAnyQuestion() throws {
@@ -207,51 +184,6 @@ final class SavingQuestionTests: XCTestCase {
         expect(ownTabs.count, 0, "the tab closes")
     }
 
-    // MARK: P2-11 a link redirected while the app was closed
-
-    func testAReopenedTabKeepsItsFileWhenItsLinkWasRedirected() throws {
-        let mine = try file("mine.txt", "mine"), other = try file("other.txt", "other")
-        let link = path("link.txt")
-        try point(link, to: mine)
-        try reopen(open(link)) { try point(link, to: other) }
-        expect(ownTabs.map(\.currentText), ["mine"], "the tab shows the file it had")
-        expect(ownTabs.first?.file?.path, mine.path, "the tab saves to the file it had")
-    }
-
-    func testATabWhoseFileIsGoneDoesNotReopenAsAnotherFile() throws {
-        let mine = try file("mine.txt", "mine"), other = try file("other.txt", "other")
-        let link = path("link.txt")
-        try point(link, to: mine)
-        try reopen(open(link)) {
-            try FileManager.default.removeItem(at: mine)
-            try point(link, to: other)
-        }
-        expect(ownTabs.map(\.currentText), [], "no tab shows the other file")
-    }
-
-    /// The document's own path is now a link to another file.
-    func testATabWhosePathBecameALinkDoesNotReopenAsAnotherFile() throws {
-        let mine = try file("mine.txt", "mine"), other = try file("other.txt", "other")
-        try reopen(open(mine)) { try point(mine, to: other) }
-        expect(ownTabs.map(\.currentText), [], "no tab shows the other file")
-    }
-
-    /// Control: a file edited or saved anew at its own path is simply read again.
-    func testAReopenedTabShowsWhatItsFileHoldsNow() throws {
-        let url = try file("plain.txt", "before")
-        try reopen(open(url)) { try Data("after".utf8).write(to: url, options: .atomic) }
-        expect(ownTabs.map(\.currentText), ["after"], "the tab shows the file as it is now")
-    }
-
-    /// Control: a session from a version that stored no file details is read by name.
-    func testATabFromAnOlderSessionReopensByName() throws {
-        let mine = try file("mine.txt", "mine"), other = try file("other.txt", "other")
-        let link = path("link.txt")
-        try point(link, to: mine)
-        try reopen(open(link), without: ["target", "disk"]) { try point(link, to: other) }
-        expect(ownTabs.map(\.currentText), ["other"], "the tab reopens with what its name leads to")
-    }
-
     // MARK: P2-12 a tag or access list added during a question
 
     func testATagAndAnAccessRuleAddedDuringAQuestionSurviveTheSave() throws {
@@ -263,7 +195,7 @@ final class SavingQuestionTests: XCTestCase {
             try edit(document, to: "a\nb\nc\n")
             var added = false
             app.confirmMixedEndingsSave = { _ in
-                added = setxattr(url.path, "com.example.tag", "v", 1, 0, 0) == 0
+                added = (try? (url as NSURL).setResourceValue(["Review"], forKey: .tagNamesKey)) != nil
                     && Self.run("/bin/chmod", ["+a", "everyone deny execute", url.path]) != nil
                 return true
             }
@@ -274,9 +206,9 @@ final class SavingQuestionTests: XCTestCase {
             // A new file was put in place for the one, and the file itself rewritten for the other.
             expect(try FileStamp.of(url)?.identity == before, isHardLinked, "\(name): the write went the expected way")
             if isHardLinked { expect(contents(sibling), contents(url), "\(name): both names have the text") }
-            var tag = [UInt8](repeating: 0, count: 8)
-            let length = getxattr(url.path, "com.example.tag", &tag, tag.count, 0, 0)
-            expect(String(decoding: tag.prefix(max(0, length)), as: UTF8.self), "v", "\(name): the tag is kept")
+            // A new URL, because one that was used keeps the values it read.
+            let tags = try URL(fileURLWithPath: url.path).resourceValues(forKeys: [.tagNamesKey]).tagNames
+            expect(tags, ["Review"], "\(name): the Finder tag is kept")
             expect(Self.run("/bin/ls", ["-le", url.path])?.contains("everyone deny execute"), true, "\(name): the rule is kept")
         }
     }

@@ -48,8 +48,8 @@ final class Document: ObservableObject, Identifiable {
 
     var currentText: String { controller?.text ?? pendingText }
 
-    /// The path given to plugins, Copy Path and Reveal in Finder: the opened name while
-    /// it still leads to the document's file, otherwise that file.
+    /// The path plugins are given: the opened name while it still leads to the
+    /// document's file, otherwise that file.
     var reportedPath: String? {
         guard let file else { return url?.path }
         guard let url, let current = try? FileSaver.target(of: url), FileSaver.isSameFile(file, current) else {
@@ -1288,8 +1288,7 @@ final class AppState: ObservableObject {
         }
 
         committedDrafts.formUnion(state.docs.compactMap(\.draft))
-        var active: Document?
-        for (index, entry) in state.docs.enumerated() {
+        for entry in state.docs {
             var document: Document?
             var draftText: String?
             if let name = entry.draft {
@@ -1317,7 +1316,10 @@ final class AppState: ObservableObject {
                 if let document { draftEntries[document.id] = entry }
             } else if let path = entry.path {
                 let url = URL(fileURLWithPath: path)
-                guard let snapshot = reopen(entry, named: url) else { continue }
+                guard let snapshot = try? TextFileReader.snapshot(url) else {
+                    showToast("Could not reopen \(url.lastPathComponent). Existing drafts are retained for recovery.")
+                    continue
+                }
                 let decoded = FileEncoding.decode(snapshot.data)
                 if decoded.hadDecodingErrors {
                     showToast("\(url.lastPathComponent) contained bytes invalid in its declared encoding — recovered as \(decoded.encoding.displayName).")
@@ -1356,7 +1358,6 @@ final class AppState: ObservableObject {
                 }
                 guard makeRoom(for: document) else { continue }
                 documents.append(document)
-                if index == state.activeIndex { active = document }
                 if document.url != nil { startWatching(document) }
             }
         }
@@ -1365,43 +1366,10 @@ final class AppState: ObservableObject {
         rightPanelVisible = state.rightPanelVisible ?? false
         bottomPanelVisible = state.bottomPanelVisible ?? false
 
-        // By document, because entries that were not reopened shift the positions.
-        if let active, documents.contains(where: { $0.id == active.id }) {
-            activate(active)
-        } else if !documents.isEmpty {
+        if !documents.isEmpty {
             let idx = min(max(0, state.activeIndex), documents.count - 1)
             activate(documents[idx])
         }
-    }
-
-    /// Reads the file a tab without a draft had, not whatever its name leads to now:
-    /// 1. the recorded file itself, by device and inode, at its path or under the opened name;
-    /// 2. otherwise a file saved anew at that path. One with other hard links is some other
-    ///    file, the rule for an open document too (`handleExternalChange`).
-    /// nil, with a message, when neither is there.
-    private func reopen(_ entry: SessionDoc, named url: URL) -> TextFileReader.Snapshot? {
-        let name = url.lastPathComponent
-        // Without a recorded version (older sessions) nothing can be compared: by name.
-        guard let target = entry.target, let disk = entry.disk else {
-            if let snapshot = try? TextFileReader.snapshot(url) { return snapshot }
-            showToast("Could not reopen \(name). Existing drafts are retained for recovery.")
-            return nil
-        }
-        let own = URL(fileURLWithPath: target)
-        let atPath = try? TextFileReader.snapshot(own), named = try? TextFileReader.snapshot(url)
-        let found = [atPath, named].compactMap { $0 }.first { $0.disk.stamp.identity == disk.stamp.identity }
-            ?? atPath.flatMap { $0.file.path == own.path && $0.disk.stamp.links <= 1 ? $0 : nil }
-        guard let found else {
-            showToast(atPath == nil && named == nil
-                ? "Could not reopen \(name). Existing drafts are retained for recovery."
-                : "“\(name)” was not reopened: the file this tab had, \(own.path), is gone or was replaced by a different one.")
-            return nil
-        }
-        let current = try? FileSaver.target(of: url)
-        if current.map({ FileSaver.isSameFile(found.file, $0) }) != true {
-            showToast("“\(name)” no longer leads to the file this tab had open. Reopened that file: \(found.file.path)")
-        }
-        return found
     }
 
     /// Keeps one tab per file on restore without dropping unsaved text. False

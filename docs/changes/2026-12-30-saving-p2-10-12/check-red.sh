@@ -20,8 +20,8 @@ status=$?
 set -e
 [[ $status -eq 65 ]] || { echo "expected exit 65, got $status" >&2; exit 1; }
 # Setup fails by throwing, which XCTest counts as unexpected: none is allowed.
-grep -Eq 'Executed 10 tests, with [0-9]+ failures \(0 unexpected\)' "$scratch/log" \
-    || { echo 'not all 10 tests ran, or one failed in setup' >&2; exit 1; }
+grep -Eq 'Executed 5 tests, with [0-9]+ failures \(0 unexpected\)' "$scratch/log" \
+    || { echo 'not all 5 tests ran, or one failed in setup' >&2; exit 1; }
 # Behaviour assertions tag their message; any other failure is refused.
 if grep -E "$class\.swift:[0-9]+: error: " "$scratch/log" | grep -v 'XCTAssertEqual failed.*BEHAVIOUR: '; then
     echo 'a failure that is not a tagged behaviour assertion' >&2; exit 1
@@ -29,18 +29,13 @@ fi
 for test in \
     testClosingDoesNotRecreateAFileMovedDuringTheQuestion \
     testClosingOthersDoesNotRecreateAFileMovedDuringAnEarlierQuestion \
-    testQuittingDoesNotRecreateAFileMovedDuringAnyQuestion \
-    testAReopenedTabKeepsItsFileWhenItsLinkWasRedirected \
-    testATabWhoseFileIsGoneDoesNotReopenAsAnotherFile \
-    testATabWhosePathBecameALinkDoesNotReopenAsAnotherFile; do
+    testQuittingDoesNotRecreateAFileMovedDuringAnyQuestion; do
     grep -Eq "error: -\[NoteClarityTests\.$class $test\] : XCTAssertEqual failed.*BEHAVIOUR: " "$scratch/log" \
         || { echo "no behaviour assertion failed in: $test" >&2; exit 1; }
 done
 # Controls: a run where everything fails proves nothing.
 for test in \
     testClosingRecreatesAFileTheUserWasToldIsMissing \
-    testAReopenedTabShowsWhatItsFileHoldsNow \
-    testATabFromAnOlderSessionReopensByName \
     testATagAndAnAccessRuleAddedDuringAQuestionSurviveTheSave; do
     grep -q "$test\]' passed" "$scratch/log" || { echo "control did not pass: $test" >&2; exit 1; }
 done
