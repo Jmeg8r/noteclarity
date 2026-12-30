@@ -1,0 +1,55 @@
+---
+change: 2026-12-30-reopen-own-file
+status: accepted
+track: T1
+intent: ./intent.md
+linear: APPS-104
+---
+# Plan: a tab reopens with the file it had
+
+## Files that change
+- `NoteClarity/App/AppState.swift`, `restoreSession`
+  - New `ownFile(of:)` looks for each entry's own file without reading contents. It runs for
+    every entry before any is opened, so R2 can refuse a file that another tab recognises.
+  - New `reopen` picks the file by R1 to R3, reads it once, compares it with the one that was
+    found, and returns the name the tab gets.
+  - The active tab is restored by document, not by position.
+- `NoteClarityTests/SessionReopenTests.swift`: new, twelve tests.
+- `README.md`: the Session row says which file a tab comes back with.
+- `docs/reviews/2026-12-22-adversarial-review.md`: mark P2-11.
+
+## Order of work
+1. The tests, as their own commit. → verify: `check-red.sh` (seven fail on behaviour, five controls pass)
+2. The fix. → verify: the class, then the full suite
+3. The documents. → verify: the text checks in evals.md
+4. Pull request, forge gate, Codex.
+
+## Risks
+- A tab whose link was redirected on purpose while the app was closed reopens with the old file.
+  A message says so, and the user can open the link again.
+- A file that was replaced by one with other hard links (some backup tools make them) is not
+  reopened, where `main` would have. A message says so. An open tab treats such a file as a
+  different one too.
+- At the recorded path the inode alone counts, because a disk can get another device number when
+  it is mounted again. A different disk with the same path and the same inode number would be
+  taken for the same file.
+
+## Agent pattern
+none
+
+## Proof
+- P1: the tests that describe the finding fail on the code before the change, on behaviour.
+- P2: all twelve new tests pass.
+- P3: the full suite passes and is not smaller.
+- P4: the findings list and the README say what the app does.
+- P5: Codex passes the full pull request.
+
+## Options not taken
+- **Merge `fix/session-reopen-p2-11`.** Its rule took any file at the old path, which let one tab
+  take the file of another (Codex round 3 on PR 36). Git also counts it as merged already.
+- **Keep the link's name on the tab and change Copy Path and Reveal in Finder.** Every command that
+  uses the name would have to know about the difference. With the file's own name none has to.
+- **Require the same device number at the recorded path.** A hard-linked file that was edited while
+  the app was closed would not be reopened once the disk has another number.
+
+## Deviations
