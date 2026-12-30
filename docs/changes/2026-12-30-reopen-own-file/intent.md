@@ -1,0 +1,54 @@
+---
+change: 2026-12-30-reopen-own-file
+status: accepted
+track: T1
+author: james
+accepted_by: claude
+linear: APPS-104
+source: conversation
+build: pending
+risk: medium
+risk_reason: "A reopened tab can become a different file, so the next edit and save go to a file the user did not choose."
+touches:
+  - NoteClarity/App/AppState.swift
+  - NoteClarityTests/SessionReopenTests.swift
+  - README.md
+  - docs/reviews/2026-12-22-adversarial-review.md
+  - docs/changes/2026-12-30-reopen-own-file/
+---
+# Intent: a tab reopens with the file it had
+
+Source: finding P2-11 in `docs/reviews/2026-12-22-adversarial-review.md` (James, 2026-12-30:
+"Start APPS-104"). It was split out of PR 36 after three review rounds.
+
+## Problem
+A tab without unsaved edits is reopened by its name. If the name is a link that was redirected
+while the app was closed, or has itself become a link, the tab shows the other file, and the
+next edit is saved into it.
+
+Reproduced on `main` at `c655974` with tests: a redirected link, a redirected link whose old
+target is gone, a path that became a link, a hard link to another file at the tab's path, and one
+tab taking the file of another. Two related cases: a tab is not reopened when only its link
+is gone, and another tab becomes active when earlier ones are not reopened.
+
+## Proposed outcome
+For a tab without unsaved edits, when the session recorded its file and that file's version:
+- **R1** The tab reopens with its own file if that is where the opened name leads, by device and
+  inode, or is still at its recorded path, by inode. If the name does not lead there, the tab
+  takes the file's own name and a message says so.
+- **R2** If its own file is at neither place, a file saved anew at the recorded path is reopened
+  when the opened name still leads to that path. A file there that has other hard links, or that
+  another tab in the session recognises as its own, is a different file and is not taken.
+- **R3** Otherwise the tab is not reopened and a message says so. That includes an own file that is
+  found but cannot be read: no other file is shown for it.
+- **R4** The tab that was active is active again if it was reopened.
+- **R5** A session that did not record the file or its version reopens tabs by name, as before.
+
+## Not in this change
+- Tabs with unsaved edits. They keep their text and their recorded file, as before.
+- A running app: what a tab, Copy Path and Reveal in Finder do when a link is redirected while
+  the tab is open.
+- Finding a file that was moved to a place neither the name nor the recorded path leads to.
+- Which file is meant when another program changes the disk while the session is being restored.
+  The file that is read is compared with the one that was found, and no more is promised.
+- P2-18 to P2-20 (APPS-93), P2-26 to P2-28.
