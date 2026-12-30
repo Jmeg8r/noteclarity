@@ -1,7 +1,7 @@
 ---
 change: 2026-12-29-text-fidelity-p2-06-07
-status: draft
-accepted_by:
+status: accepted
+accepted_by: james       # 2026-12-30, in conversation ("Accept evals")
 risk: high
 note: written 2026-12-30 before any code commit on this branch; rows map to the spec's acceptance checks A1 to A13; E1 finds the red commit by its subject; baseline is 210 tests on 56e9ee4
 ---
