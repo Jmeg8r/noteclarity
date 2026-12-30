@@ -53,7 +53,7 @@ needs a new case; the design expects no change to either.
    from a headless launch with `NOTECLARITY_SUPPORT_DIR` set to a scratch folder
    (`learnings/2026-07-20-headless-verification-of-a-gui-app.md`).
 7. Push, open the PR with `forge-pr create`, post the test result and the screenshot, run
-   the Codex review, and merge with `forge-pr merge 0 --method merge` once CI, the gate and
+   the Codex review, and merge with `forge-pr merge` (the PR number, `--method merge`) once CI, the gate and
    Codex pass. Check the GitHub mirror build at the merge commit.
 
 ## Risks
