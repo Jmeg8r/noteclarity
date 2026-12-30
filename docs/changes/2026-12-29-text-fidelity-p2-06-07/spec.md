@@ -1,9 +1,9 @@
 ---
 change: 2026-12-29-text-fidelity-p2-06-07
-status: draft
+status: accepted
 track: T2
 intent: ./intent.md
-accepted_by:
+accepted_by: james
 linear: APPS-90
 skills_in_force: []
 claude_config_sha: c9f2402
