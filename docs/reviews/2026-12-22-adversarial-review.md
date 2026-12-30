@@ -273,22 +273,18 @@ its own questions is on screen.
 
 ## Added on 2026-12-30, reported by Codex on PR 33
 
-Older than PR 33 and outside it. Read by Codex; reproduced by the tests of PR 34, which
-fixes both.
+Older than PR 33 and outside it. Read by Codex; reproduced by the tests of PR 34.
 
-- **P2-21 (fixed by PR 34) Find and Replace can put carriage returns into the editor.** The
-  replacement is now converted before use, so the caret and the scope are counted on what
-  the buffer holds. As found: a literal replacement is inserted as typed, and a regex
-  template as expanded (`Search.swift`, replace and replace all).
-- **P2-22 (fixed by PR 34) Text inserted directly into the editor is not converted to LF.**
-  The app's own writes convert it in `EditorController.swift`, and what AppKit inserts is
-  converted in `CodeTextView.swift` (`insertText`, `setMarkedText`, and plain text in
-  `readSelection`); a real drag, Services call and dictation were not driven. Other entry
-  points in AppKit (accessibility setters, rich-text pasteboard types, text checking) are
-  not converted on entry; the save converts whatever is left, so no stray CR is written
-  (James, 2026-12-30). As found:
-  only the paste
-  override converts it (`CodeTextView.swift`, `insertText`).
+- **P2-21 (answered at the save by PR 34) Find and Replace can put carriage returns into
+  the editor.** It still can: a literal replacement is inserted as typed, and a regex
+  template as expanded (`Search.swift`, replace and replace all). What PR 34 changes is
+  the file: a save converts the whole text, so only the document's line ending is written.
+- **P2-22 (answered at the save by PR 34) Text inserted directly into the editor is not
+  converted to LF.** It still is not; only the paste override converts
+  (`CodeTextView.swift`, `insertText`). The save converts the whole text, as for P2-21.
+  Until the file is saved and opened again, a lone CR in the buffer is a line break on
+  screen that the line count does not see. Converting on entry was tried in PR 34 and
+  dropped after four review rounds (James, 2026-12-30; the change's `plan.md`, Deviations).
 
 Accepted as limits of PR 33, not fixed (James, 2026-12-30). Codex round 5 graded both P2.
 The first was measured by Codex in rounds 5 and 6 on the normalizing and line-start code
@@ -312,13 +308,10 @@ which fixes it:
 
 - **P2-25 (fixed by PR 34) A draft whose text holds a carriage return can reopen with a
   shifted bookmark or cursor.** Restore now moves the saved positions to the same text in
-  the converted draft. A new draft can still hold a carriage return from an entry point
-  that is not converted, and is restored the same way. As found:
-  draft restore normalizes the text again (`AppState.swift`, `restoreSession`)
-  and applies the saved positions unchanged. A CR can only be in the buffer through
-  P2-21 or P2-22. Before PR 33 a CR directly before a combining mark survived that second
-  pass, so the positions still fitted; now it becomes an LF (a bookmark below it lands
-  one line early) and a CRLF there loses a unit (the cursor lands one unit late).
+  the converted draft, and drops a bookmark on a line the draft does not have. As found:
+  draft restore normalizes the text again (`AppState.swift`, `restoreSession`) and applies
+  the saved positions unchanged, so a CR that becomes an LF adds a line above a bookmark
+  and a CRLF that becomes an LF takes a unit from before the cursor.
 
 ## Found in the old checkout, already fixed on `main`
 

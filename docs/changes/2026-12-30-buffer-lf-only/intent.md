@@ -24,7 +24,7 @@ touches:
   - docs/reviews/2026-12-22-adversarial-review.md
   - docs/changes/2026-12-30-buffer-lf-only/
 ---
-# Intent: no save writes a stray carriage return, and common input is converted to LF
+# Intent: no save writes a stray carriage return, and a draft keeps its positions
 
 Source: three open findings in `docs/reviews/2026-12-22-adversarial-review.md`, left open
 by PR 33 (James, 2026-12-30: "Start that change").
@@ -50,21 +50,22 @@ What it costs: a later save writes the stray CR into the file beside the documen
 line ending, and a restored draft can open with its bookmark or cursor in the wrong place.
 
 ## Proposed outcome
-*Narrowed by James on 2026-12-30 ("Guard the save"), after Codex round 2 on PR 34 showed
-more ways into the buffer inside AppKit than can be listed with certainty. The first
-version promised that no path leaves a carriage return in the buffer.*
+*Narrowed twice by James on 2026-12-30. The first version promised that no path leaves a
+carriage return in the buffer. After Codex round 2 on PR 34 ("Guard the save") the promise
+moved to the save, with conversion on entry for common input. After round 4 ("Strip it
+back") the conversion on entry was dropped: four rounds had each found new defects in
+code that converts part of the text beside text that is not converted.*
 
 No save writes a carriage return that is not the document's own line ending, whatever put
-it in the buffer: the text is converted when the file is saved.
+it in the buffer. The whole text is converted once, when the file is saved, and every
+line ending in the buffer is kept as one line ending in the file.
 
-On entry, each CRLF and each lone CR becomes one LF for the app's own writes (plugins, Find
-and Replace, reload), typing, an input method, and plain text read from a pasteboard
-(paste, drop). Other ways AppKit can insert text (accessibility, rich-text pasteboard
-types, text checking) are not converted on entry; the save still is.
+A draft restores with its bookmarks and cursor on the text they were saved on, whether or
+not it holds a carriage return.
 
-The caret and the Find scope after a replacement are counted from the text as the buffer
-holds it. A draft restores with its bookmarks and cursor on the text they were saved on,
-whether or not it holds a carriage return.
+The buffer itself is not converted. A carriage return that Find and Replace, typed or
+inserted text puts there stays until the file is saved and opened again. Until then a
+lone one is a line break on screen that the line count does not see, as on `main` today.
 
 ## Affected users and systems
 - Anyone who replaces text with Find and Replace, types or dictates into the editor, or
@@ -89,30 +90,21 @@ whether or not it holds a carriage return.
 - The other open findings: P2-10 to P2-20.
 
 ## Success signals
-- A test replaces a match with text holding CRLF and lone CR, with Replace and with
-  Replace All, as literal text and as a regex template; afterwards the buffer holds no CR,
-  the caret is at the end of the inserted text as the buffer holds it, and an in-selection
-  scope covers exactly the replaced text. Fails on `e64f8c1`.
-- A test sends text holding CRLF and lone CR through the editor's direct-insert path;
-  afterwards the buffer holds no CR. Fails on `e64f8c1`.
-- A test saves a draft with a bookmark and a cursor set, restores the session, and finds
-  both on the same text as before. Its fixture is one that restores wrongly on `e64f8c1`.
-- A test opens an LF file and a CRLF file, puts CRLF and lone CR into the buffer past every
-  conversion, saves, and finds only the document's own line ending in the bytes. Fails on
-  `e64f8c1`.
-- A test checks every write path the plan lists, so a path added to the list without a
-  test fails review; the list itself is built by a search of the code and stated with its
-  count.
+- A test opens an LF, a CRLF and a CR file, puts CRLF and lone CRs into the buffer past
+  every conversion, saves, and finds only the document's own line ending in the bytes,
+  one for each line ending in the buffer. The same test saves after a Replace whose
+  replacement holds CRLF and CR, and after text holding CRLF is inserted directly after a
+  lone CR. Fails on `e64f8c1`.
+- A test restores a draft that holds carriage returns, with a bookmark and a cursor set,
+  and finds both on the same text in the restored tab's editor. Fails on `e64f8c1`.
+- Two controls pass on `e64f8c1` too: text without a carriage return is saved as before,
+  and a draft without one keeps its positions.
 - `bash Scripts/test.sh` ends with `** TEST SUCCEEDED **` and runs more tests than the 227
   that ran on the code now on `main` (a tripwire on the count, not a proof).
 
 ## Open questions
-- Which other paths write into the buffer without passing `insertText` or
-  `replaceRangeUndoable`: drag and drop, the autocomplete popup, dictation, undo and redo.
-  For the plan, by a search with its count.
-- Whether the conversion belongs in the few shared write functions or at each caller. For
-  the plan. One shared place covers paths nobody listed; each caller leaves the next new
-  one open.
+- Which paths write into the buffer, and where a conversion on entry belongs. *No longer
+  asked (James, 2026-12-30, "Strip it back"):* nothing is converted on entry.
 - What to do with a draft that already holds a CR when this build restores it. *Answered
   (James, 2026-12-30, "Move the positions"):* restore converts the text and moves each
   saved bookmark and cursor to the same text in the converted draft.
