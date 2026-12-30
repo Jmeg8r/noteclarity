@@ -1,7 +1,7 @@
 ---
 change: 2026-12-29-text-fidelity-p2-06-07
-status: draft
-accepted_by:
+status: accepted
+accepted_by: james       # 2026-12-30, in conversation ("Accept evals"), after the reopen
 risk: high
 note: first accepted by James 2026-12-30 ("Accept evals"); reopened the same day after Codex round 1 on PR 33 changed the design (spec C2, C8) and found two red tests failing in setup; rows map to the spec's acceptance checks A1 to A15; E1 is pinned to 8432bf3, where 210 tests pass
 ---
