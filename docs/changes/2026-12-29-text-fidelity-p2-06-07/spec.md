@@ -188,14 +188,14 @@ ignore it (C2). Nothing is logged that was not logged before.
   away in memory, shows the same text. Passes on `8432bf3`, where every UTF-16 save wrote a
   mark; it is the control that the fix did not lose that protection. The rest of R9 is in
   A11.
-- **A11 (R5, R9).** The same test then covers R9: text that would not be read back as the
+- **A11 (R5, R9).** A test opens a UTF-16 file with a mark, chooses the BOM-less form, saves,
+  and asserts the bytes have no mark; then the reverse. Fails on `8432bf3`.
+  The same test then covers R9: text that would not be read back as the
   chosen BOM-less form keeps the mark, the document becomes the marked encoding and one new
   message says so; a write that fails changes neither the encoding nor the messages; and a
   document emptied while still BOM-less is written as the mark alone, read back as the
   marked encoding by a reload and a session restore, with text typed afterwards saved as
   UTF-16.
-- **A11 first part (R5).** A test opens a UTF-16 file with a mark, chooses the BOM-less form, saves,
-  and asserts the bytes have no mark; then the reverse. Fails on `8432bf3`.
 - **A12 (R4).** A test decodes BOM-less UTF-16 LE and BE bytes with `FileEncoding.decode`
   and encodes the text again with the encoding it returned; the bytes are equal. Fails on
   `8432bf3`. (intent: Success signals, first line)
