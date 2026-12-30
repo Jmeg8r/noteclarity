@@ -76,6 +76,27 @@ not taken: every such path would have to carry it.
 reproduced. Both are older than this change and outside it. They are added to the findings
 list as open.
 
+**C10. The R9 message has nowhere to appear when the save happens while the app quits.**
+*Source:* Codex round 5 on PR 33, from reading the window lifecycle; not reproduced in a
+running app. The message is drawn in the main window. Closing the last window quits the
+app, and choosing Save in the question that follows writes the file after that window has
+gone. *Resolution (James, 2026-12-30):* narrow the promise instead of adding a notice
+that works without a window. R9 promises the message only while a main window is open.
+The bytes written are the same either way, and the status bar shows the marked encoding
+when the file is next open.
+
+**C11. Positions saved by an earlier build can point somewhere else after this change.**
+*Source:* Codex round 5 on PR 33, which ran the line-start code of `8432bf3` and of
+`1a3c922` on one fixture. It applies only to a file that has a line ending directly
+before a combining mark. The session stores a bookmark as a line number and the cursor as
+a UTF-16 offset. In an LF or CR file the old count missed that line ending, so a restored
+bookmark below it lands one line early for each such ending above it. In a CRLF file the
+old buffer kept that CRLF as two units, so a restored cursor after it lands one unit late
+for each such ending before it. The next session save stores the position where it
+landed. *Resolution (James, 2026-12-30):* a known limit, recorded here and in the
+findings list. No translation of old positions: it would have to keep the old
+miscounting code to translate from it.
+
 ## Requirements
 - **R1.** After a plugin calls `setText`, `replaceSelection` or `insertAt` with text that
   contains CRLF or lone CR, the editor buffer contains no carriage return: each CRLF and
@@ -105,8 +126,10 @@ list as open.
 - **R9.** When a BOM-less UTF-16 document is saved and the bytes about to be written would
   not be detected as that same encoding, the save writes the marked form of that byte
   order instead, the document's encoding becomes the marked one after the write succeeds,
-  and a message then says so. "Not detected as that same encoding" includes bytes read as
-  the other byte order, and an emptied document, which is written as the mark alone. (C8)
+  and a message in the main window then says so. "Not detected as that same encoding"
+  includes bytes read as the other byte order, and an emptied document, which is written
+  as the mark alone. A save made after the last main window has closed, which is the
+  save offered while the app quits, writes the same bytes and shows no message. (C8, C10)
 
 ## Design
 **Line endings (R1 to R3).** In `PluginInstance.swift`, the three write calls pass the
@@ -135,7 +158,8 @@ them. `FileEncoding` provides both directions, so the session code holds no tabl
 for a BOM-less encoding, if `FileEncoding.decode` of those bytes does not return the same
 encoding, the text is encoded again in the marked form. Once `FileSaver.write` succeeds the
 document's encoding is set to the marked form and the message is shown; a failed write
-changes neither. `decode` samples 1024 bytes for its zero-byte test and then converts and
+changes neither. The message is a toast, which only the main window draws, so a save
+made once that window has closed adds it to a list nothing displays (C10). `decode` samples 1024 bytes for its zero-byte test and then converts and
 re-encodes the whole data, possibly for both byte orders, so the check's cost is linear in
 the file's size.
 
@@ -151,7 +175,8 @@ it, and an LF before a combining mark was not converted at all. LF output is unc
 starts and its count of new lines in an edit, in `EditorController.swift`, and the symbol
 list's line starts in `LanguageRules.swift`) search literally too. They had the same
 weakness, and once a CRLF before a combining mark became one LF they missed it, which
-moved line numbers, symbols and bookmarks by one (Codex round 4 on PR 33). Other searches
+moved line numbers, symbols and bookmarks by one (Codex round 4 on PR 33). Positions that
+an earlier build saved under the old count are restored as stored (C11). Other searches
 for a line ending in the app (first-line language detection, and the paste and typed-input
 checks in `CodeTextView.swift`) are not changed here; the last two are P2-22.
 
@@ -213,8 +238,9 @@ ignore it (C2). Nothing is logged that was not logged before.
   base shows no change to either `noteclarity.d.ts`.
 - **A8 (R5).** A screenshot of the status bar menu with a BOM-less UTF-16 LE file open
   shows the four names in R5 and the tick on "UTF-16 LE (no BOM)".
-- **A13 (R9).** The README says a file without a mark gains one, with a message, when it
-  could not otherwise be recognised; read in review.
+- **A13 (R9).** The README says a file without a mark gains one when it could not
+  otherwise be recognised, with a message when a window is open and none for a save made
+  while the app quits; read in review.
 
 ## Open questions
 None. The intent's two open questions are answered by C2 and C3 (James, 2026-12-30).

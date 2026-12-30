@@ -81,3 +81,6 @@ the plugin contract check, the README sentence, the screenshot, and the Codex re
   after the fixes were committed, so no single red commit could hold them.
 - A README warning about older builds (first R8) is dropped: the session file stays
   readable by them (spec C2).
+- Codex round 5 asked for a translation of positions saved by earlier builds and for a
+  notice that works without a window. Neither is built: James chose on 2026-12-30 to
+  narrow R9 and to record both as limits (spec C10, C11; findings P2-23, P2-24).

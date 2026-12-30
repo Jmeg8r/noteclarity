@@ -280,6 +280,19 @@ Older than PR 33 and outside it. Read by Codex, not reproduced.
 - **P2-22 Text inserted directly into the editor is not converted to LF.** Only the paste
   override converts it (`CodeTextView.swift`, `insertText`).
 
+Accepted as limits of PR 33, not fixed (James, 2026-12-30). Codex round 5 graded both P2.
+The first was measured by Codex on the line-start code of both commits; the second was
+read from the window lifecycle and not reproduced in a running app.
+
+- **P2-23 Positions saved by an earlier build can be restored off.** Only in a file with a
+  line ending directly before a combining mark. A bookmark lands one line early for each
+  such ending above it (LF and CR files); the cursor lands one UTF-16 unit late for each
+  such ending before it (CRLF files). The next session save keeps the landed position.
+  PR 33 corrected the line count and does not translate old positions (spec C11).
+- **P2-24 No message when a BOM-less UTF-16 file gains a mark during quit.** The message
+  is a toast in the main window; a save chosen in the quit question after the last window
+  closed has no window to show it. The file is written correctly (spec C10).
+
 ## Found in the old checkout, already fixed on `main`
 
 Confirmed on `a3e73f2` unless noted. They are fixed between `a3e73f2` and `9c09dc0`; which of
