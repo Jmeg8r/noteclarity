@@ -10,6 +10,36 @@ enum FileEncoding: String, Codable, CaseIterable, Identifiable {
     /// What a new file can default to: a file with no bytes yet has no mark to keep.
     static let forNewFiles: [FileEncoding] = [.utf8, .utf8bom, .utf16le, .utf16be, .latin1]
 
+    /// The same byte order written with a mark; every other case is itself.
+    var marked: FileEncoding {
+        switch self {
+        case .utf16leNoBOM: return .utf16le
+        case .utf16beNoBOM: return .utf16be
+        default: return self
+        }
+    }
+
+    /// How a session entry stores this encoding: one of the values builds before the
+    /// BOM-less cases know, plus a key those builds ignore.
+    var sessionForm: (encoding: FileEncoding, noBOM: Bool?) {
+        marked == self ? (self, nil) : (marked, true)
+    }
+
+    init(sessionEncoding encoding: FileEncoding, noBOM: Bool?) {
+        switch (encoding, noBOM) {
+        case (.utf16le, true): self = .utf16leNoBOM
+        case (.utf16be, true): self = .utf16beNoBOM
+        default: self = encoding
+        }
+    }
+
+    /// Whether `data`, written by this encoding, would be read back as this encoding.
+    /// Only a BOM-less case can fail: nothing in its bytes says what they are, and
+    /// `decode` needs enough zero bytes to tell. Empty data has no encoding to mistake.
+    func isRecognised(in data: Data) -> Bool {
+        marked == self || data.isEmpty || FileEncoding.decode(data).encoding == self
+    }
+
     var id: String { rawValue }
 
     var displayName: String {

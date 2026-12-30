@@ -626,6 +626,13 @@ final class AppState: ObservableObject {
         }
         let serialized = document.lineEnding.serialize(document.currentText)
         var encoded = document.encoding.encodeExact(serialized)
+        // Without a mark nothing in the file says it is UTF-16, so the next read
+        // has to recognise it. When it would not, the mark goes back on.
+        var gainsMark: FileEncoding?
+        if let bytes = encoded, !document.encoding.isRecognised(in: bytes) {
+            gainsMark = document.encoding.marked
+            encoded = gainsMark?.encodeExact(serialized)
+        }
         if encoded == nil {
             // Exact encoding impossible (e.g. emoji into Latin-1). Never
             // substitute silently (P1-04) — conversion, loss, or cancel is the
@@ -675,6 +682,10 @@ final class AppState: ObservableObject {
         document.lineMarkers.markSaved()
         document.bind(to: destination.file, disk: DiskVersion(stamp: stamp, data: payload))
         document.fileWatcher?.resumeAfterOwnWrite()
+        if let gainsMark {
+            document.encoding = gainsMark
+            showToast("Saved as \(gainsMark.displayName): without a byte-order mark this text could not be recognised as UTF-16.")
+        }
         if document.id == activeID { refreshStatus() }   // repaint orange bars green
         emitDocumentEvent(.documentSaved, document)
         scheduleSessionSave()
@@ -1109,7 +1120,9 @@ final class AppState: ObservableObject {
         var disk: DiskVersion?
         var draft: String?
         var cursor: Int
+        /// One of the five values every build knows; see `FileEncoding.sessionForm`.
         var encoding: FileEncoding
+        var noBOM: Bool?
         var eol: LineEnding
         var eolMixed: Bool?
         var language: Language?
@@ -1154,7 +1167,8 @@ final class AppState: ObservableObject {
                                    disk: d.disk,
                                    draft: nil,
                                    cursor: d.controller?.caretOffset ?? d.pendingCursor,
-                                   encoding: d.encoding,
+                                   encoding: d.encoding.sessionForm.encoding,
+                                   noBOM: d.encoding.sessionForm.noBOM,
                                    eol: d.lineEnding,
                                    eolMixed: d.hasMixedLineEndings,
                                    language: d.languageIsManual ? d.language : nil,
@@ -1251,7 +1265,7 @@ final class AppState: ObservableObject {
                 let url = entry.path.map { URL(fileURLWithPath: $0) }
                 document = Document(url: url,
                                     text: LineEnding.normalizeToLF(draft),
-                                    encoding: entry.encoding,
+                                    encoding: FileEncoding(sessionEncoding: entry.encoding, noBOM: entry.noBOM),
                                     lineEnding: entry.eol,
                                     language: entry.language ?? Language.detect(url: url, firstLine: draft.prefix(300).components(separatedBy: "\n").first ?? ""),
                                     id: entry.id ?? UUID())
@@ -1289,7 +1303,7 @@ final class AppState: ObservableObject {
                 document?.hasMixedLineEndings = LineEnding.isMixed(in: decoded.text)
             } else {
                 document = Document(url: nil, text: "",
-                                    encoding: entry.encoding,
+                                    encoding: FileEncoding(sessionEncoding: entry.encoding, noBOM: entry.noBOM),
                                     lineEnding: entry.eol,
                                     language: entry.language ?? .plaintext,
                                     id: entry.id ?? UUID())
