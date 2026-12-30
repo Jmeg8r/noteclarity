@@ -18,6 +18,8 @@ final class SavingQuestionTests: XCTestCase {
         folder = try FileSaver.target(of: created)
         originalConfirm = app.confirmMixedEndingsSave
         originalAskSave = app.askSaveBeforeClosing
+        // The scheme points the app at a scratch profile; these tests rewrite its session file.
+        try need(AppProfile.isIsolated, "NOTECLARITY_SUPPORT_DIR is not set, so this would touch the real profile")
     }
 
     override func tearDownWithError() throws {
