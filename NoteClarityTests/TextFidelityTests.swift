@@ -3,8 +3,9 @@ import XCTest
 @testable import NoteClarity
 
 /// Text a plugin writes, and a UTF-16 file's byte-order mark, must not change the bytes a
-/// save writes (P2-06, P2-07). The BOM-less encodings are reached through their stored
-/// values so this file also builds against the code before the fix.
+/// save writes (P2-06, P2-07). Every test here uses only API that exists before the fix,
+/// so `check-red.sh` can run this file against that source: a BOM-less encoding is taken
+/// from what `FileEncoding.decode` returns for BOM-less bytes, never named.
 final class TextFidelityTests: XCTestCase {
     private let app = AppState.shared
     private var folder: URL!
@@ -12,12 +13,12 @@ final class TextFidelityTests: XCTestCase {
     private var originalAskReload: ((Document, Bool) -> Bool)!
     private var instance: PluginInstance?
 
-    private static let bomLE: [UInt8] = [0xFF, 0xFE]
-    private static let bomBE: [UInt8] = [0xFE, 0xFF]
     private static let sample = "first line\nsecond line\n"
+    private static let storedValues = ["utf8", "utf8bom", "utf16le", "utf16be", "latin1"]
 
     override func setUpWithError() throws {
-        folder = FileManager.default.temporaryDirectory.appendingPathComponent("nc-textfidelity-\(UUID().uuidString)")
+        folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("nc-textfidelity-\(UUID().uuidString)").resolvingSymlinksInPath()
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         originalConfirm = app.confirmMixedEndingsSave
         originalAskReload = app.askReload
@@ -28,7 +29,7 @@ final class TextFidelityTests: XCTestCase {
         instance = nil
         app.confirmMixedEndingsSave = originalConfirm
         app.askReload = originalAskReload
-        for document in app.documents where document.url?.path.contains("nc-textfidelity-") == true {
+        for document in app.documents where isInFolder(document.url) {
             document.isDirty = false
             app.requestClose(document)
         }
@@ -37,30 +38,45 @@ final class TextFidelityTests: XCTestCase {
 
     // MARK: - Helpers
 
+    private func isInFolder(_ url: URL?) -> Bool {
+        url?.resolvingSymlinksInPath().deletingLastPathComponent() == folder
+    }
+
+    private func same(_ a: URL?, _ b: URL) -> Bool {
+        a?.resolvingSymlinksInPath() == b.resolvingSymlinksInPath()
+    }
+
     private func file(_ name: String, _ data: Data) throws -> URL {
         let url = folder.appendingPathComponent(name)
         try data.write(to: url)
         return url
     }
 
-    private func utf16(_ text: String, bigEndian: Bool, mark: Bool) throws -> Data {
-        let body = try XCTUnwrap(text.data(using: bigEndian ? .utf16BigEndian : .utf16LittleEndian))
-        return mark ? Data(bigEndian ? Self.bomBE : Self.bomLE) + body : body
+    private func utf16(_ text: String, bigEndian: Bool, mark: Bool) -> Data {
+        let body = text.data(using: bigEndian ? .utf16BigEndian : .utf16LittleEndian) ?? Data()
+        return mark ? Data(bigEndian ? [0xFE, 0xFF] : [0xFF, 0xFE]) + body : body
     }
+
+    /// The encoding the app gives a UTF-16 file with no mark.
+    private func unmarkedEncoding(bigEndian: Bool) -> FileEncoding {
+        FileEncoding.decode(utf16(Self.sample, bigEndian: bigEndian, mark: false)).encoding
+    }
+
+    private func unmarkedStoredValue(bigEndian: Bool) -> String { bigEndian ? "utf16beNoBOM" : "utf16leNoBOM" }
 
     private func open(_ url: URL) throws -> Document {
         app.open(urls: [url])
         let deadline = Date().addingTimeInterval(10)
-        while app.activeDocument?.url?.lastPathComponent != url.lastPathComponent, Date() < deadline {
+        while !same(app.activeDocument?.url, url), Date() < deadline {
             RunLoop.main.run(until: Date().addingTimeInterval(0.02))
         }
         let document = try XCTUnwrap(app.activeDocument)
-        XCTAssertEqual(document.url?.lastPathComponent, url.lastPathComponent)
+        XCTAssertTrue(same(document.url, url))
         return document
     }
 
-    private func encoding(_ storedValue: String) throws -> FileEncoding {
-        try XCTUnwrap(FileEncoding(rawValue: storedValue), "no encoding is stored as \(storedValue)")
+    private func edit(_ document: Document, to text: String) throws {
+        try XCTUnwrap(document.controller).replaceAllUndoable(text)
     }
 
     /// A plugin allowed to write to the editor, attached to the app's own plugin host.
@@ -77,34 +93,31 @@ final class TextFidelityTests: XCTestCase {
         return try XCTUnwrap(plugin.context)
     }
 
-    private func sessionEntries(endingIn suffixes: [String]) throws -> (URL, [String: Any], [[String: Any]]) {
-        let sessionURL = AppState.supportDirectory.appendingPathComponent("session.json")
-        let session = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: sessionURL)) as? [String: Any])
-        let entries = try XCTUnwrap(session["docs"] as? [[String: Any]]).filter { entry in
-            suffixes.contains { (entry["path"] as? String)?.hasSuffix($0) == true }
-        }
-        return (sessionURL, session, entries)
-    }
+    private var sessionURL: URL { AppState.supportDirectory.appendingPathComponent("session.json") }
 
-    /// Saves the session, keeps only the named tabs in it, closes them and restores.
-    private func restore(_ names: [String]) throws -> [[String: Any]] {
+    /// Saves the session, keeps only the tabs for `urls` in it, closes them and restores.
+    /// Returns the kept entries in the order of `urls`.
+    private func restore(_ urls: [URL]) throws -> [[String: Any]] {
         app.saveSession()
-        var (sessionURL, session, entries) = try sessionEntries(endingIn: names)
-        XCTAssertEqual(entries.count, names.count)
+        var session = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: sessionURL)) as? [String: Any])
+        let all = try XCTUnwrap(session["docs"] as? [[String: Any]])
+        let entries = urls.compactMap { url in
+            all.first { same(($0["path"] as? String).map { URL(fileURLWithPath: $0) }, url) }
+        }
+        XCTAssertEqual(entries.count, urls.count)
         session["docs"] = entries
         session["activeIndex"] = 0
         try JSONSerialization.data(withJSONObject: session).write(to: sessionURL)
-        for document in app.documents where names.contains(document.url?.lastPathComponent ?? "") {
+        for document in app.documents where urls.contains(where: { same(document.url, $0) }) {
             document.isDirty = false
             app.requestClose(document)
         }
         app.restoreSession()
-        entries = entries.sorted { ($0["path"] as? String ?? "") < ($1["path"] as? String ?? "") }
         return entries
     }
 
-    private func restored(_ name: String) throws -> Document {
-        try XCTUnwrap(app.documents.last { $0.url?.lastPathComponent == name })
+    private func restored(_ url: URL) throws -> Document {
+        try XCTUnwrap(app.documents.last { same($0.url, url) })
     }
 
     // MARK: - P2-06: plugin text
@@ -119,11 +132,11 @@ final class TextFidelityTests: XCTestCase {
 
         controller.textView.setSelectedRange(NSRange(location: 0, length: 1))
         context.evaluateScript("noteclarity.editor.replaceSelection('x\\r\\ny\\rz')")
-        XCTAssertEqual(controller.text, "x\ny\nz\nb\nc\n")
-
-        context.evaluateScript("noteclarity.editor.insertAt(0, 'p\\r\\nq\\r')")
-        XCTAssertEqual(controller.text, "p\nq\nx\ny\nz\nb\nc\n")
         XCTAssertFalse(controller.text.contains("\r"))
+
+        context.evaluateScript("noteclarity.editor.setText('one')")
+        context.evaluateScript("noteclarity.editor.insertAt(0, 'p\\r\\nq\\r')")
+        XCTAssertEqual(controller.text, "p\nq\none")
     }
 
     func testReplaceSelectionPutsTheCaretAfterTheNormalizedText() throws {
@@ -132,10 +145,11 @@ final class TextFidelityTests: XCTestCase {
         let context = try writingPlugin()
         controller.textView.setSelectedRange(NSRange(location: 2, length: 3))
 
-        context.evaluateScript("noteclarity.editor.replaceSelection('x\\r\\ny')")
+        // Six UTF-16 units arrive (a surrogate pair, CR, LF, y, z); five are inserted.
+        context.evaluateScript("noteclarity.editor.replaceSelection('\\uD83D\\uDE00\\r\\nyz')")
 
-        XCTAssertEqual(controller.text, "01x\ny56789")
-        XCTAssertEqual(controller.caretOffset, 5)
+        XCTAssertEqual(controller.text, "01\u{1F600}\nyz56789")
+        XCTAssertEqual(controller.caretOffset, 7)
     }
 
     func testSaveAfterPluginInsertWritesOnlyTheDocumentsLineEnding() throws {
@@ -152,71 +166,77 @@ final class TextFidelityTests: XCTestCase {
 
     // MARK: - P2-07: byte-order mark
 
-    func testBOMlessUTF16DecodesAndEncodesToTheSameBytes() throws {
+    func testBOMlessUTF16DecodesAndEncodesToTheSameBytes() {
         for bigEndian in [false, true] {
-            let data = try utf16(Self.sample, bigEndian: bigEndian, mark: false)
+            let data = utf16(Self.sample, bigEndian: bigEndian, mark: false)
             let decoded = FileEncoding.decode(data)
             XCTAssertEqual(decoded.text, Self.sample)
             XCTAssertEqual(decoded.encoding.encodeExact(decoded.text), data, bigEndian ? "BE" : "LE")
         }
     }
 
-    func testBOMlessUTF16FilesSaveUneditedWithIdenticalBytes() throws {
+    private func assertSavesKeepTheForm(mark: Bool, prefix: String) throws {
         for bigEndian in [false, true] {
-            let data = try utf16(Self.sample, bigEndian: bigEndian, mark: false)
-            let url = try file(bigEndian ? "plain-be.txt" : "plain-le.txt", data)
+            let name = bigEndian ? "BE" : "LE"
+            let data = utf16(Self.sample, bigEndian: bigEndian, mark: mark)
+            let url = try file("\(prefix)-\(name).txt", data)
             let document = try open(url)
             XCTAssertTrue(app.save(document))
-            XCTAssertEqual(try Data(contentsOf: url), data, bigEndian ? "BE" : "LE")
+            XCTAssertEqual(try Data(contentsOf: url), data, "unedited \(name)")
+            // An edited save shows the write ran and still keeps the form.
+            let longer = Self.sample + "third line\n"
+            try edit(document, to: longer)
+            XCTAssertTrue(app.save(document))
+            XCTAssertEqual(try Data(contentsOf: url), utf16(longer, bigEndian: bigEndian, mark: mark), "edited \(name)")
         }
     }
 
-    func testUTF16FilesWithAMarkSaveUneditedWithIdenticalBytes() throws {
-        for bigEndian in [false, true] {
-            let data = try utf16(Self.sample, bigEndian: bigEndian, mark: true)
-            let url = try file(bigEndian ? "marked-be.txt" : "marked-le.txt", data)
-            let document = try open(url)
-            XCTAssertTrue(app.save(document))
-            XCTAssertEqual(try Data(contentsOf: url), data, bigEndian ? "BE" : "LE")
-        }
+    func testBOMlessUTF16FilesSaveWithoutGainingAMark() throws {
+        try assertSavesKeepTheForm(mark: false, prefix: "plain")
     }
 
-    func testBOMlessUTF16EncodingSurvivesSessionReloadAndSaveAs() throws {
-        let plain = try encoding("utf16leNoBOM")
-        let data = try utf16(Self.sample, bigEndian: false, mark: false)
-        let url = try file("survives.txt", data)
-        var document = try open(url)
-        XCTAssertEqual(document.encoding, plain)
+    func testUTF16FilesWithAMarkKeepItOnSave() throws {
+        try assertSavesKeepTheForm(mark: true, prefix: "marked")
+    }
 
-        // Reload after an outside edit that keeps the file BOM-less.
-        let edited = try utf16(Self.sample + "third line\n", bigEndian: false, mark: false)
-        try edited.write(to: url)
-        app.askReload = { _, _ in true }
-        app.recheckAllDocumentsForExternalChanges()
-        XCTAssertEqual(document.encoding, plain)
+    func testBOMlessUTF16EncodingSurvivesReloadSessionAndSaveAs() throws {
+        for bigEndian in [false, true] {
+            let name = bigEndian ? "BE" : "LE"
+            let stored = unmarkedStoredValue(bigEndian: bigEndian)
+            let url = try file("survives-\(name).txt", utf16(Self.sample, bigEndian: bigEndian, mark: false))
+            var document = try open(url)
+            XCTAssertEqual(document.encoding.rawValue, stored, "open \(name)")
 
-        // Session save and restore.
-        let entries = try restore(["survives.txt"])
-        XCTAssertEqual(entries.first?["encoding"] as? String, "utf16leNoBOM")
-        document = try restored("survives.txt")
-        XCTAssertEqual(document.encoding, plain)
+            // Reload after an outside edit that keeps the file BOM-less.
+            let longer = Self.sample + "third line\n"
+            let edited = utf16(longer, bigEndian: bigEndian, mark: false)
+            try edited.write(to: url)
+            app.askReload = { _, _ in true }
+            app.recheckAllDocumentsForExternalChanges()
+            XCTAssertEqual(document.currentText, longer, "reload \(name)")
+            XCTAssertEqual(document.encoding.rawValue, stored, "reload \(name)")
 
-        // Save As to a new name.
-        let copy = folder.appendingPathComponent("survives-copy.txt")
-        XCTAssertTrue(app.saveAs(document, to: copy))
-        XCTAssertEqual(document.encoding, plain)
-        XCTAssertEqual(try Data(contentsOf: copy), edited)
+            // Session save and restore of the clean tab.
+            _ = try restore([url])
+            document = try restored(url)
+            XCTAssertEqual(document.currentText, longer, "restore \(name)")
+            XCTAssertEqual(document.encoding.rawValue, stored, "restore \(name)")
+
+            // Save As to a new name writes no mark.
+            let copy = folder.appendingPathComponent("survives-\(name)-copy.txt")
+            XCTAssertTrue(app.saveAs(document, to: copy))
+            XCTAssertEqual(try Data(contentsOf: copy), edited, "save as \(name)")
+        }
     }
 
     func testChoosingAUTF16FormDecidesWhetherTheSaveWritesAMark() throws {
-        let plain = try encoding("utf16leNoBOM")
-        let marked = try utf16(Self.sample, bigEndian: false, mark: true)
-        let unmarked = try utf16(Self.sample, bigEndian: false, mark: false)
+        let marked = utf16(Self.sample, bigEndian: false, mark: true)
+        let unmarked = utf16(Self.sample, bigEndian: false, mark: false)
         let url = try file("choose.txt", marked)
         let document = try open(url)
         XCTAssertEqual(document.encoding, .utf16le)
 
-        app.setEncoding(plain)
+        app.setEncoding(unmarkedEncoding(bigEndian: false))
         XCTAssertTrue(app.save(document))
         XCTAssertEqual(try Data(contentsOf: url), unmarked)
 
@@ -225,18 +245,31 @@ final class TextFidelityTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: url), marked)
     }
 
-    // MARK: - Names and stored values
+    func testABOMlessFileThatCouldNotBeRecognisedIsSavedWithAMark() throws {
+        for bigEndian in [false, true] {
+            let name = bigEndian ? "BE" : "LE"
+            // Four Latin letters give the detector its zero bytes; the two CJK characters have none.
+            let url = try file("cjk-\(name).txt", utf16("abcd\u{4F60}\u{597D}", bigEndian: bigEndian, mark: false))
+            let document = try open(url)
+            XCTAssertEqual(document.currentText, "abcd\u{4F60}\u{597D}", name)
 
-    func testUTF16EntriesHaveTheNamesInTheSpec() throws {
-        XCTAssertEqual(FileEncoding.utf16le.displayName, "UTF-16 LE BOM")
-        XCTAssertEqual(FileEncoding.utf16be.displayName, "UTF-16 BE BOM")
-        XCTAssertEqual(try encoding("utf16leNoBOM").displayName, "UTF-16 LE (no BOM)")
-        XCTAssertEqual(try encoding("utf16beNoBOM").displayName, "UTF-16 BE (no BOM)")
+            try edit(document, to: "\u{4F60}\u{597D}")
+            XCTAssertTrue(app.save(document))
+
+            let written = try Data(contentsOf: url)
+            XCTAssertEqual(written, utf16("\u{4F60}\u{597D}", bigEndian: bigEndian, mark: true), name)
+            XCTAssertEqual(document.encoding.rawValue, bigEndian ? "utf16be" : "utf16le", name)
+            XCTAssertEqual(FileEncoding.decode(written).text, "\u{4F60}\u{597D}", name)
+        }
     }
 
-    func testNewFileEncodingsAreTheFiveExistingOnes() {
-        XCTAssertEqual(FileEncoding.forNewFiles.map(\.rawValue), ["utf8", "utf8bom", "utf16le", "utf16be", "latin1"])
-        XCTAssertEqual(Set(FileEncoding.allCases).subtracting(FileEncoding.forNewFiles), [.utf16leNoBOM, .utf16beNoBOM])
+    // MARK: - Names, stored values and the session file
+
+    func testUTF16EntriesHaveTheNamesInTheSpec() {
+        XCTAssertEqual(FileEncoding.utf16le.displayName, "UTF-16 LE BOM")
+        XCTAssertEqual(FileEncoding.utf16be.displayName, "UTF-16 BE BOM")
+        XCTAssertEqual(unmarkedEncoding(bigEndian: false).displayName, "UTF-16 LE (no BOM)")
+        XCTAssertEqual(unmarkedEncoding(bigEndian: true).displayName, "UTF-16 BE (no BOM)")
     }
 
     func testStoredEncodingValuesKeepTheirMeaning() throws {
@@ -247,29 +280,80 @@ final class TextFidelityTests: XCTestCase {
             ("utf16be", [0xFE, 0xFF, 0x00, 0x61]),
             ("latin1", [0x61]),
         ]
+        XCTAssertEqual(expected.map(\.0), Self.storedValues)
         for (storedValue, bytes) in expected {
-            XCTAssertEqual(try encoding(storedValue).encodeExact("a"), Data(bytes), storedValue)
+            let encoding = try XCTUnwrap(FileEncoding(rawValue: storedValue), storedValue)
+            XCTAssertEqual(encoding.encodeExact("a"), Data(bytes), storedValue)
+        }
+        // Latin-1 and UTF-8 differ once the text leaves ASCII.
+        XCTAssertEqual(FileEncoding(rawValue: "latin1")?.encodeExact("\u{E9}"), Data([0xE9]))
+        XCTAssertEqual(FileEncoding(rawValue: "utf8")?.encodeExact("\u{E9}"), Data([0xC3, 0xA9]))
+    }
+
+    func testASessionRestoresEveryStoredEncoding() throws {
+        let files: [(String, Data)] = [
+            ("utf8", Data(Self.sample.utf8)),
+            ("utf8bom", Data([0xEF, 0xBB, 0xBF]) + Data(Self.sample.utf8)),
+            ("utf16le", utf16(Self.sample, bigEndian: false, mark: true)),
+            ("utf16be", utf16(Self.sample, bigEndian: true, mark: true)),
+            ("latin1", Data([0x63, 0x61, 0x66, 0xE9, 0x0A])),
+        ]
+        var urls: [URL] = []
+        for (storedValue, data) in files {
+            let url = try file("s-\(storedValue).txt", data)
+            let document = try open(url)
+            XCTAssertEqual(document.encoding.rawValue, storedValue)
+            // An unsaved draft: its encoding comes back from the session entry, not the file.
+            try edit(document, to: document.currentText + "draft\n")
+            urls.append(url)
+        }
+
+        let entries = try restore(urls)
+
+        XCTAssertEqual(entries.compactMap { $0["encoding"] as? String }, files.map(\.0))
+        for (url, (storedValue, _)) in zip(urls, files) {
+            let document = try restored(url)
+            XCTAssertTrue(document.isDirty, storedValue)
+            XCTAssertEqual(document.encoding.rawValue, storedValue)
         }
     }
 
-    func testASessionInTheCurrentFormatRestoresEveryEncoding() throws {
-        let files: [(String, String, Data)] = [
-            ("s-latin1.txt", "latin1", Data([0x63, 0x61, 0x66, 0xE9, 0x0A])),
-            ("s-utf16be.txt", "utf16be", try utf16(Self.sample, bigEndian: true, mark: true)),
-            ("s-utf16le.txt", "utf16le", try utf16(Self.sample, bigEndian: false, mark: true)),
-            ("s-utf8.txt", "utf8", Data(Self.sample.utf8)),
-            ("s-utf8bom.txt", "utf8bom", Data([0xEF, 0xBB, 0xBF]) + Data(Self.sample.utf8)),
-        ]
-        for (name, storedValue, data) in files {
-            let document = try open(try file(name, data))
-            XCTAssertEqual(document.encoding.rawValue, storedValue, name)
-        }
+    /// The session types of the 2.0.0 (2) build (`5dbed4a`), with the encodings it knew.
+    private struct OlderSessionDoc: Decodable {
+        enum Encoding: String, Decodable { case utf8, utf8bom, utf16le, utf16be, latin1 }
+        var id: UUID?
+        var path: String?
+        var draft: String?
+        var cursor: Int
+        var encoding: Encoding
+        var eol: LineEnding
+        var language: Language?
+        var dirty: Bool
+        var bookmarks: [Int]?
+    }
 
-        let entries = try restore(files.map(\.0))
+    private struct OlderSessionState: Decodable {
+        var docs: [OlderSessionDoc]
+        var activeIndex: Int
+    }
 
-        XCTAssertEqual(entries.compactMap { $0["encoding"] as? String }, files.map(\.1))
-        for (name, storedValue, _) in files {
-            XCTAssertEqual(try restored(name).encoding.rawValue, storedValue, name)
+    func testSessionFileStaysReadableByOlderBuilds() throws {
+        for bigEndian in [false, true] {
+            let name = bigEndian ? "BE" : "LE"
+            let url = try file("older-\(name).txt", utf16(Self.sample, bigEndian: bigEndian, mark: false))
+            let document = try open(url)
+            try edit(document, to: Self.sample + "draft\n")
+
+            let entries = try restore([url])
+
+            let entry = try XCTUnwrap(entries.first)
+            XCTAssertEqual(entry["encoding"] as? String, bigEndian ? "utf16be" : "utf16le", name)
+            XCTAssertEqual(entry["noBOM"] as? Bool, true, name)
+            let older = try JSONDecoder().decode(OlderSessionState.self, from: Data(contentsOf: sessionURL))
+            XCTAssertFalse(older.docs.isEmpty, name)
+            let draft = try restored(url)
+            XCTAssertTrue(draft.isDirty, name)
+            XCTAssertEqual(draft.encoding.rawValue, unmarkedStoredValue(bigEndian: bigEndian), name)
         }
     }
 }

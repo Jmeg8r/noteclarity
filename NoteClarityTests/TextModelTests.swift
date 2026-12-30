@@ -45,6 +45,11 @@ final class TextModelTests: XCTestCase {
         XCTAssertEqual(be.encoding, .utf16beNoBOM)
     }
 
+    func testNewFileEncodingsAreTheFiveExistingOnes() {
+        XCTAssertEqual(FileEncoding.forNewFiles.map(\.rawValue), ["utf8", "utf8bom", "utf16le", "utf16be", "latin1"])
+        XCTAssertEqual(Set(FileEncoding.allCases).subtracting(FileEncoding.forNewFiles), [.utf16leNoBOM, .utf16beNoBOM])
+    }
+
     func testBOMlessUTF16NonASCIIDetected() {
         let decoded = FileEncoding.decode("héllo wörld".data(using: .utf16LittleEndian)!)
         XCTAssertEqual(decoded.text, "héllo wörld")
