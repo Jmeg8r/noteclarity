@@ -50,12 +50,21 @@ What it costs: a later save writes the stray CR into the file beside the documen
 line ending, and a restored draft can open with its bookmark or cursor in the wrong place.
 
 ## Proposed outcome
-No path that puts text into the editor buffer leaves a carriage return in it: each CRLF and
-each lone CR becomes one LF, wherever the text came from. The caret and the Find scope
-after a replacement are counted from the text as the buffer holds it.
+*Narrowed by James on 2026-12-30 ("Guard the save"), after Codex round 2 on PR 34 showed
+more ways into the buffer inside AppKit than can be listed with certainty. The first
+version promised that no path leaves a carriage return in the buffer.*
 
-A draft written by a build with this change restores with its bookmarks and cursor where
-they were saved.
+No save writes a carriage return that is not the document's own line ending, whatever put
+it in the buffer: the text is converted when the file is saved.
+
+On entry, each CRLF and each lone CR becomes one LF for the app's own writes (plugins, Find
+and Replace, reload), typing, an input method, and plain text read from a pasteboard
+(paste, drop). Other ways AppKit can insert text (accessibility, rich-text pasteboard
+types, text checking) are not converted on entry; the save still is.
+
+The caret and the Find scope after a replacement are counted from the text as the buffer
+holds it. A draft restores with its bookmarks and cursor on the text they were saved on,
+whether or not it holds a carriage return.
 
 ## Affected users and systems
 - Anyone who replaces text with Find and Replace, types or dictates into the editor, or
@@ -88,6 +97,9 @@ they were saved.
   afterwards the buffer holds no CR. Fails on `e64f8c1`.
 - A test saves a draft with a bookmark and a cursor set, restores the session, and finds
   both on the same text as before. Its fixture is one that restores wrongly on `e64f8c1`.
+- A test opens an LF file and a CRLF file, puts CRLF and lone CR into the buffer past every
+  conversion, saves, and finds only the document's own line ending in the bytes. Fails on
+  `e64f8c1`.
 - A test checks every write path the plan lists, so a path added to the list without a
   test fails review; the list itself is built by a search of the code and stated with its
   count.

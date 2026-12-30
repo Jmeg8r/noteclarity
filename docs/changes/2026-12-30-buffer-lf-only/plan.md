@@ -36,8 +36,19 @@ same code (PR 33, head `2da63aa`; the commit after it changed documents only).
    without a CR is not touched.
 4. **Not done.** Positions saved by builds before PR 33 for clean files stay as recorded in
    P2-23: that needs the old line counting, which this does not bring back.
+5. **The save is the guard (James, 2026-12-30: "Guard the save").** `AppState.write`
+   converts the text to LF before the document's line ending is applied, so a carriage
+   return that reached the buffer any other way is not written as it is. This replaces,
+   for saves, PR 33's rule that a lone CR in the buffer is copied; `LineEnding.serialize`
+   itself is unchanged. The entry conversions of decision 1 stay: they keep the buffer
+   right while editing for the common paths. Entry points not converted, by Codex's
+   tests on the built app in round 2: the accessibility setters for the value and the
+   selected text, pasteboard types other than plain text (RTF), and the two
+   text-checking replacement methods. The list is not known to be complete; that is why
+   the guard is at the save. Until a reload, a lone CR from such a path is a line break
+   on screen that the line count does not see.
 
-## The write paths, from a search of the code (9)
+## The write paths, from a search of the code (10)
 | # | Path | Where | What a test drives |
 |---|---|---|---|
 | 1 | Initial text of an editor | `EditorController.init` | `testProgrammaticTextHoldsNoCarriageReturn`, the initializer itself |
@@ -50,30 +61,33 @@ same code (PR 33, head `2da63aa`; the commit after it changed documents only).
 | 8 | Autocomplete | AppKit, words taken from the buffer | no CR to insert once 1 to 6 hold; no test |
 | 9 | Undo and redo | AppKit, replays earlier buffer text | `testUndoAfterAConvertedInsertRestoresTheTextBefore`: undo after a converted replacement, undo and redo of an LF one. Redo of text that arrived through rows 4 to 6 is not driven |
 
+| 10 | Anything else AppKit inserts | not converted on entry (decision 5) | `testSaveWritesOnlyTheDocumentsLineEnding`: the save converts it |
+
 Dictation was not driven; it is expected to arrive through rows 4 and 5. `NSText`'s inherited
 `replaceCharacters(in:with:)` on the view would bypass all of this; nothing in the app
 calls it.
 
-Rows 7 and 8 have no test and say why. The count of 9 is of rows in this table; the search
+Rows 7 and 8 have no test and say why. The count of 10 is of rows in this table; the search
 behind it is the one for direct writers (3) plus the overrides in `CodeTextView.swift`.
 The tests call the methods the last column names; none is an end-to-end run of the app.
 
 ## Files that change
-- `NoteClarityTests/BufferLFTests.swift` (new): eleven tests, seven red on `e64f8c1` and
+- `NoteClarityTests/BufferLFTests.swift` (new): twelve tests, eight red on `e64f8c1` and
   four controls. It uses only API that exists on `e64f8c1`, and the `expect` and `need`
   helpers of `TextFidelityTests`, so `check-red.sh` can run it against that commit.
 - `NoteClarityTests/TextModelTests.swift`: one test of the function that moves a position,
   added with the fix because it names new API.
 - `NoteClarity/Editor/EditorController.swift`: decisions 1.
 - `NoteClarity/Search/Search.swift`: decision 2.
-- `NoteClarity/Models/TextModel.swift` and `NoteClarity/App/AppState.swift`: decision 3.
+- `NoteClarity/Models/TextModel.swift` and `NoteClarity/App/AppState.swift`: decision 3, and
+  decision 5 in `write`.
 - `NoteClarity/Editor/CodeTextView.swift`: the three entry points of decision 1, and `paste`
   reads through `readSelection` so it keeps AppKit's handling of several selections.
 - `docs/reviews/2026-12-22-adversarial-review.md`: P2-21, P2-22 and P2-25 marked fixed.
 - `README.md`: only if a sentence there becomes false.
 
 ## Steps
-1. Tests → verify: `check-red.sh` exits 0 (seven red at a behaviour assertion, four controls
+1. Tests → verify: `check-red.sh` exits 0 (eight red at a behaviour assertion, four controls
    pass, on `e64f8c1`). If a test cannot be made to fail there, stop and report it: the
    finding is then not as read.
 2. The three controller functions and the three `CodeTextView` entry points → verify: the
@@ -84,7 +98,7 @@ The tests call the methods the last column names; none is an end-to-end run of t
 6. All evals, then PR, Codex review, merge. Budget 8 rounds.
 
 ## Proof
-Each line is an eval row: P1 red check (E1), P2 the new class passes with all eleven run
+Each line is an eval row: P1 red check (E1), P2 the new class passes with all twelve run
 (E2), P3 the full suite with a floor (E3), P4 the plugin contract (E4), P5 the findings
 list (E5), P6 the count of direct writers (E6), P7 Codex (E7).
 
@@ -100,5 +114,7 @@ list (E5), P6 the count of direct writers (E6), P7 Codex (E7).
 - The tests gained cases inside the eleven accepted tests (two selections, an input
   method, a regex Replace All in a scope, redo, out-of-range bookmarks); no test was added
   or renamed, so no evals row changed.
-- `README.md` did not change: its sentence that the buffer is LF internally is now true
-  for every write path in the table above.
+- **The promise is narrowed and the save guards it (Codex round 2, P2-2).** See decision
+  5. One test is added for it, so the evals were reopened: twelve tests, eight red.
+- `README.md`: the line-endings row now says the save converts what is left. The first
+  version of this line said it did not change.

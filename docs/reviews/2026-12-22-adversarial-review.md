@@ -282,8 +282,11 @@ fixes both.
   template as expanded (`Search.swift`, replace and replace all).
 - **P2-22 (fixed by PR 34) Text inserted directly into the editor is not converted to LF.**
   The app's own writes convert it in `EditorController.swift`, and what AppKit inserts is
-  converted in `CodeTextView.swift` (`insertText`, `setMarkedText`, `readSelection`); a real
-  drag, Services call and dictation were not driven. As found:
+  converted in `CodeTextView.swift` (`insertText`, `setMarkedText`, and plain text in
+  `readSelection`); a real drag, Services call and dictation were not driven. Other entry
+  points in AppKit (accessibility setters, rich-text pasteboard types, text checking) are
+  not converted on entry; the save converts whatever is left, so no stray CR is written
+  (James, 2026-12-30). As found:
   only the paste
   override converts it (`CodeTextView.swift`, `insertText`).
 
@@ -309,7 +312,8 @@ which fixes it:
 
 - **P2-25 (fixed by PR 34) A draft whose text holds a carriage return can reopen with a
   shifted bookmark or cursor.** Restore now moves the saved positions to the same text in
-  the converted draft, and a new draft can no longer hold a carriage return. As found:
+  the converted draft. A new draft can still hold a carriage return from an entry point
+  that is not converted, and is restored the same way. As found:
   draft restore normalizes the text again (`AppState.swift`, `restoreSession`)
   and applies the saved positions unchanged. A CR can only be in the buffer through
   P2-21 or P2-22. Before PR 33 a CR directly before a combining mark survived that second

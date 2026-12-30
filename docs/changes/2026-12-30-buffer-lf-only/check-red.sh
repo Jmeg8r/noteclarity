@@ -18,7 +18,7 @@ set +e
 status=$?
 set -e
 [[ $status -eq 65 ]] || { echo "expected exit 65, got $status" >&2; exit 1; }
-grep -q 'Executed 11 tests' "$scratch/log" || { echo 'the 11 tests did not all run (a build failure?)' >&2; exit 1; }
+grep -q 'Executed 12 tests' "$scratch/log" || { echo 'the 12 tests did not all run (a build failure?)' >&2; exit 1; }
 red=(
     testReplaceLeavesNoCarriageReturnAndPutsTheCaretAfterTheBufferText
     testReplaceAllLeavesNoCarriageReturnAndKeepsItsScope
@@ -27,6 +27,7 @@ red=(
     testProgrammaticTextHoldsNoCarriageReturn
     testAnUndoableReplacementHoldsNoCarriageReturn
     testADraftHoldingCarriageReturnsRestoresItsPositions
+    testSaveWritesOnlyTheDocumentsLineEnding
 )
 for test in "${red[@]}"; do
     grep -q "$test\]' failed" "$scratch/log" || { echo "did not fail: $test" >&2; exit 1; }
@@ -44,7 +45,7 @@ done
 #   counts as an unexpected failure: none is allowed.
 # - Every behaviour assertion goes through `expect`, which tags its message. Any failure
 #   in this file without the tag is refused, and every red test needs a tagged one.
-grep -Eq 'Executed 11 tests, with [0-9]+ failures \(0 unexpected\)' "$scratch/log" \
+grep -Eq 'Executed 12 tests, with [0-9]+ failures \(0 unexpected\)' "$scratch/log" \
     || { echo 'a test threw: a failure in setup, before the behaviour it names' >&2; exit 1; }
 if grep -E 'BufferLFTests\.swift:[0-9]+: error: ' "$scratch/log" | grep -v 'XCTAssertEqual failed.*BEHAVIOUR: '; then
     echo 'a failure that is not a tagged behaviour assertion' >&2; exit 1
