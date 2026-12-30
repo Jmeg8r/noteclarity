@@ -193,10 +193,12 @@ then enables it and stores a grant.
 Older than PR 28 and outside it. Read by Codex, not reproduced. Line numbers are from PR 28
 while it was in review (commits `009457c` to `37cae44`) and have moved since.
 
-- **P2-06 Plugins can put carriage returns into the editor.** Text from a plugin is inserted
+- **P2-06 (fixed by PR 33) Plugins can put carriage returns into the editor.** The three plugin
+  writes now convert their text to LF first. As found: text from a plugin is inserted
   without converting its line endings (`PluginInstance.swift:259-264`, `:276-284`, `:304-315`), so
   an LF file can be saved with stray CR characters.
-- **P2-07 A UTF-16 file without a byte-order mark gains one on save**, even with no edits
+- **P2-07 (fixed by PR 33) A UTF-16 file without a byte-order mark gains one on save**, even
+  with no edits. Such a file now has its own encoding value and is saved without a mark. As found:
   (`TextModel.swift:77-93`, `:135-140`). Codex gave this no severity; P2 is my grading.
 - **P3-11 "Saved with unrepresentable characters replaced" appears before the write**
   (`AppState.swift:520-522`), so a failed save can show both messages. Severity also mine.
