@@ -164,7 +164,7 @@ then enables it and stores a grant.
   file's modification date with the last known one (`AppState.swift:393-430`), and `pauseForOwnWrite` cancels a pending change notice
   (`FileWatcher.swift:57`). An outside change within about 300 ms of a save, or on a volume
   where the watcher gets no events, is overwritten without a prompt. Read only. The watcher
-  still cancels the pending notice; what remains open in saving is P2-10 to P2-12 and
+  still cancels the pending notice; what remains open in saving is
   P2-18 to P2-20.
 - **P3-05 A file of NUL bytes opens as UTF-16 text with no binary warning**, and UTF-8
   without a byte-order mark that is cut off or has one bad byte opens as Latin-1 with no
@@ -228,11 +228,16 @@ Saving (PR 28, `docs/changes/2026-12-23-p2-data-integrity`):
 - **P2-09 (fixed by PR 30) Opening a moved file can show a tab that still saves to the old name.** When the move
   collides with another open tab, or the file is over the open limit, the tab is shown without
   following the file, and saving recreates the old name (`AppState.swift`, `activate(_:openedAs:)`).
-- **P2-10 A file renamed away during the close or quit question is recreated.** Choosing Save
+- **P2-10 (fixed by PR 36) A file renamed away during the close or quit question is recreated.**
+  Save now stops with a message unless the tab was already marked as missing its file before
+  the first question. As found: Choosing Save
   writes a new file at the old name; the renamed file keeps the old contents.
-- **P2-11 Restoring a session re-reads an unedited document by its name.** If the name is a link
+- **P2-11 (fixed by PR 36) Restoring a session re-reads an unedited document by its name.** It
+  is now read from the file the tab had. As found: If the name is a link
   that was redirected, the tab silently becomes the other file (`AppState.swift`, session restore).
-- **P2-12 A tag or access-list change made while a save question is open is not noticed.** The
+- **P2-12 (answered in the spec by PR 36) A tag or access-list change made while a save question
+  is open is not noticed.** A test shows the change is kept by the save, so nothing is lost; the
+  spec now says so. As found: The
   spec says such a file is not written over; the check starts only when the write begins.
 
 Plugins (PR 29, `docs/changes/2026-12-23-p2-plugin-install`):

@@ -6,7 +6,7 @@ author: james
 accepted_by: claude
 linear: APPS-92
 source: conversation
-build: not-started
+build: done
 risk: medium
 risk_reason: "A save can recreate a file at a name the user just moved it from, and a reopened tab can become a different file, so the next edit and save go to a file the user did not choose."
 touches:
