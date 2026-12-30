@@ -290,6 +290,32 @@ final class BufferLFTests: XCTestCase {
         expect(units(controller.text), units(Self.clean), "replaceAllUndoable holds CRLF and CR as LF")
     }
 
+    // MARK: - The save converts what is left
+
+    func testSaveWritesOnlyTheDocumentsLineEnding() throws {
+        for (name, onDisk, expected) in [("save-lf.txt", "x\n", "a\nb\nc\n\u{0301}d\n"),
+                                         ("save-crlf.txt", "x\r\ny", "a\r\nb\r\nc\r\n\u{0301}d\r\n")] {
+            let url = folder.appendingPathComponent(name)
+            try Data(onDisk.utf8).write(to: url)
+            app.open(urls: [url])
+            let deadline = Date().addingTimeInterval(10)
+            while !same(app.activeDocument?.url, url), Date() < deadline {
+                RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+            }
+            let document = try XCTUnwrap(app.activeDocument)
+            try need(same(document.url, url), "could not open \(name)")
+            let controller = try XCTUnwrap(document.controller)
+            // Written past every conversion, as an AppKit entry point the editor does not
+            // convert would: CRLF, a lone CR, and a lone CR before a combining mark.
+            let raw = "a\r\nb\rc\r\u{0301}d\n"
+            let all = NSRange(location: 0, length: controller.utf16Length)
+            controller.textView.textStorage?.replaceCharacters(in: all, with: raw)
+            try need(units(controller.text) == units(raw), "the fixture's line endings did not reach the buffer")
+            try need(app.save(document), "save returned false for \(name)")
+            expect(Array(try Data(contentsOf: url)), Array(expected.utf8), "\(name) holds only its own line ending")
+        }
+    }
+
     // MARK: - P2-25: a draft that holds a carriage return
 
     func testADraftHoldingCarriageReturnsRestoresItsPositions() throws {

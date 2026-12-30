@@ -624,7 +624,9 @@ final class AppState: ObservableObject {
         if document.hasMixedLineEndings {
             guard confirmMixedEndingsSave(document) else { return false }
         }
-        let serialized = document.lineEnding.serialize(document.currentText)
+        // The buffer is converted here as well as on entry: AppKit has ways to insert text
+        // that pass none of the editor's conversions, and no stray CR may reach the file.
+        let serialized = document.lineEnding.serialize(LineEnding.normalizeToLF(document.currentText))
         var encoded = document.encoding.encodeExact(serialized)
         // Without a mark nothing in the file says it is UTF-16, so the next read
         // has to recognise it. When it would not, the mark goes back on.
