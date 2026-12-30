@@ -48,8 +48,8 @@ final class Document: ObservableObject, Identifiable {
 
     var currentText: String { controller?.text ?? pendingText }
 
-    /// The path plugins are given: the opened name while it still leads to the
-    /// document's file, otherwise that file.
+    /// The path given to plugins, Copy Path and Reveal in Finder: the opened name while
+    /// it still leads to the document's file, otherwise that file.
     var reportedPath: String? {
         guard let file else { return url?.path }
         guard let url, let current = try? FileSaver.target(of: url), FileSaver.isSameFile(file, current) else {
@@ -419,7 +419,7 @@ final class AppState: ObservableObject {
             activate(document)
             switch askSaveBeforeClosing(document) {
             case .save:
-                guard saveAfterQuestion(document, knownMissing: knownMissing) else { return }
+                guard save(document, recreatesMissing: knownMissing.contains(document.id)) else { return }
             case .dontSave:
                 document.isDirty = false
             case .cancel:
@@ -446,20 +446,6 @@ final class AppState: ObservableObject {
         Set(documents.filter { $0.fileState == .missing }.map(\.id))
     }
 
-    /// Saves after a close or quit question. A file that is gone without the user knowing
-    /// was probably moved or renamed, so its old name is not written again; the tab stays
-    /// open, marked, and the next save does recreate it.
-    private func saveAfterQuestion(_ document: Document, knownMissing: Set<UUID>) -> Bool {
-        if !knownMissing.contains(document.id),
-           let file = document.file ?? document.url.flatMap({ try? FileSaver.target(of: $0) }),
-           (try? FileStamp.of(file) == nil) == true {   // an error is left for the save to report
-            if document.fileState != .missing { handleExternalChange(document, .missing) }
-            showToast("“\(document.displayName)” is no longer at \(file.path), so nothing was saved. Save again to recreate it there, or use Save As.")
-            return false
-        }
-        return save(document)
-    }
-
     private func forceClose(_ document: Document) {
         guard let idx = documents.firstIndex(where: { $0.id == document.id }) else { return }
         document.fileWatcher = nil   // deterministic fd cleanup on rapid open/close
@@ -475,15 +461,25 @@ final class AppState: ObservableObject {
     // MARK: Saving
 
     @discardableResult
-    func save(_ document: Document) -> Bool {
+    func save(_ document: Document) -> Bool { save(document, recreatesMissing: true) }
+
+    /// `recreatesMissing` is false after a close or quit question about a file the user was
+    /// not told is gone. It was probably moved or renamed, so its old name is not written
+    /// again: the tab stays open, marked, and the next save does recreate it.
+    private func save(_ document: Document, recreatesMissing: Bool) -> Bool {
         guard let url = document.url else { return saveAs(document) }
         // Where the file is, and whether it is there, are fixed now: a question
         // about an outside change can stay open for as long as the user likes.
         let destination: Destination
         do {
             let file = try document.file ?? FileSaver.target(of: url)
-            let folder = try FileSaver.folder(of: file)
             let wasThere = try FileStamp.of(file) != nil
+            guard wasThere || recreatesMissing else {
+                if document.fileState != .missing { handleExternalChange(document, .missing) }
+                showToast("“\(document.displayName)” is no longer at \(file.path), so nothing was saved. Save again to recreate it there, or use Save As.")
+                return false
+            }
+            let folder = try FileSaver.folder(of: file)
             guard settleOutsideChange(document) else { return false }
             if let adopted = document.file, adopted != file {
                 // The user was just asked about that other file by name and kept this text for it.
@@ -1378,35 +1374,34 @@ final class AppState: ObservableObject {
         }
     }
 
-    /// Reads the file a tab without a draft had, not whatever its name leads to now.
-    /// nil, with a message, when that file cannot be reached by its path or its name.
+    /// Reads the file a tab without a draft had, not whatever its name leads to now:
+    /// 1. the recorded file itself, by device and inode, at its path or under the opened name;
+    /// 2. otherwise a file saved anew at that path. One with other hard links is some other
+    ///    file, the rule for an open document too (`handleExternalChange`).
+    /// nil, with a message, when neither is there.
     private func reopen(_ entry: SessionDoc, named url: URL) -> TextFileReader.Snapshot? {
-        var other: URL?
-        // Sessions from before the file was stored have only the name.
-        let own = entry.target.map { URL(fileURLWithPath: $0) }
-        for place in [own, url].compactMap({ $0 }) {
-            guard let snapshot = try? TextFileReader.snapshot(place) else { continue }
-            guard let own else { return snapshot }
-            // The rule for an open document (`handleExternalChange`): another file at the
-            // same path is an ordinary outside change, unless it came with other names.
-            let isSame = snapshot.disk.stamp.identity == entry.disk?.stamp.identity
-            let isReplacement = snapshot.file.path == own.path && (entry.disk == nil || snapshot.disk.stamp.links <= 1)
-            guard isSame || isReplacement else {
-                other = other ?? snapshot.file
-                continue
-            }
-            let current = try? FileSaver.target(of: url)
-            if current.map({ FileSaver.isSameFile(snapshot.file, $0) }) != true {
-                showToast("“\(url.lastPathComponent)” no longer leads to the file this tab had open. Reopened that file: \(snapshot.file.path)")
-            }
-            return snapshot
+        let name = url.lastPathComponent
+        // Without a recorded version (older sessions) nothing can be compared: by name.
+        guard let target = entry.target, let disk = entry.disk else {
+            if let snapshot = try? TextFileReader.snapshot(url) { return snapshot }
+            showToast("Could not reopen \(name). Existing drafts are retained for recovery.")
+            return nil
         }
-        if let other {
-            showToast("“\(url.lastPathComponent)” was not reopened: it now leads to a different file, \(other.path).")
-        } else {
-            showToast("Could not reopen \(url.lastPathComponent). Existing drafts are retained for recovery.")
+        let own = URL(fileURLWithPath: target)
+        let atPath = try? TextFileReader.snapshot(own), named = try? TextFileReader.snapshot(url)
+        let found = [atPath, named].compactMap { $0 }.first { $0.disk.stamp.identity == disk.stamp.identity }
+            ?? atPath.flatMap { $0.file.path == own.path && $0.disk.stamp.links <= 1 ? $0 : nil }
+        guard let found else {
+            showToast(atPath == nil && named == nil
+                ? "Could not reopen \(name). Existing drafts are retained for recovery."
+                : "“\(name)” was not reopened: the file this tab had, \(own.path), is gone or was replaced by a different one.")
+            return nil
         }
-        return nil
+        let current = try? FileSaver.target(of: url)
+        if current.map({ FileSaver.isSameFile(found.file, $0) }) != true {
+            showToast("“\(name)” no longer leads to the file this tab had open. Reopened that file: \(found.file.path)")
+        }
+        return found
     }
 
     /// Keeps one tab per file on restore without dropping unsaved text. False
@@ -1435,7 +1430,7 @@ final class AppState: ObservableObject {
             activate(d)
             switch askSaveBeforeClosing(d) {
             case .save:
-                guard saveAfterQuestion(d, knownMissing: knownMissing) else { return .terminateCancel }
+                guard save(d, recreatesMissing: knownMissing.contains(d.id)) else { return .terminateCancel }
             case .dontSave:
                 discarded.append(d)
             case .cancel:

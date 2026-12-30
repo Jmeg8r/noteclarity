@@ -101,13 +101,13 @@ private struct TabItemView: View {
             Button("Close Other Tabs") { app.closeOthers(keeping: document) }
             Divider()
             Button("Reveal in Finder") {
-                if let url = document.url {
-                    NSWorkspace.shared.activateFileViewerSelecting([url])
+                if let path = document.reportedPath {
+                    NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
                 }
             }
             .disabled(document.url == nil)
             Button("Copy Path") {
-                if let path = document.url?.path {
+                if let path = document.reportedPath {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(path, forType: .string)
                 }
