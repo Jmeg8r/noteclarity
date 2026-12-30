@@ -68,7 +68,7 @@ more before doing this.
 | Editor | TextKit 2, line-number gutter, current-line highlight, monospaced fonts, zoom (25–400 %), word wrap, spaces-or-tabs indentation, overwrite (OVR) mode via the Insert key or status bar |
 | Highlighting | Rule/regex tokenizers for Plain Text, JSON, Markdown, JavaScript, TypeScript, Python, Swift, XML, HTML, Shell — auto-detected by extension/shebang, overridable per document |
 | Find & Replace | Regex (with `$1…$n` templates), match case, whole word, in-selection scope, next/prev, Find All (multi-select), Replace All with match count |
-| Encodings | UTF-8, UTF-8 BOM, UTF-16 LE/BE with or without a byte-order mark (a file keeps the form it was opened in; one that could not be recognised as UTF-16 without a mark is saved with one, with a message), ISO-8859-1 read fallback; convert from the status bar |
+| Encodings | UTF-8, UTF-8 BOM, UTF-16 LE/BE with or without a byte-order mark (a file keeps the form it was opened in; one whose bytes could not be recognised as the same encoding without a mark is saved with one, with a message), ISO-8859-1 read fallback; convert from the status bar |
 | Line endings | LF / CRLF / CR detect, display, convert (buffer is LF internally; the ending is applied on save). A file that mixes endings shows "Mixed" and asks before a save converts it |
 | Saving | Follows symlinks to the real file and keeps the link, hard links, permissions and extended attributes such as Finder tags. Read-only files are refused, not replaced |
 | Session | Reopens previous tabs, unsaved (draft) buffers, cursor positions, bookmarks, and panel layout on launch; drafts are rewritten crash-safely (no destructive wipe) |

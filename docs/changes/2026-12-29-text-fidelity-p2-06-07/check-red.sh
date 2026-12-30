@@ -19,16 +19,18 @@ status=$?
 set -e
 [[ $status -eq 65 ]] || { echo "expected exit 65, got $status" >&2; exit 1; }
 grep -q 'Executed 13 tests' "$scratch/log" || { echo 'the 13 tests did not all run (a build failure?)' >&2; exit 1; }
-for test in \
-    testPluginWritesLeaveNoCarriageReturnInTheBuffer \
-    testReplaceSelectionPutsTheCaretAfterTheNormalizedText \
-    testSaveAfterPluginInsertWritesOnlyTheDocumentsLineEnding \
-    testBOMlessUTF16DecodesAndEncodesToTheSameBytes \
-    testBOMlessUTF16FilesSaveWithoutGainingAMark \
-    testBOMlessUTF16EncodingSurvivesReloadSessionAndSaveAs \
-    testChoosingAUTF16FormDecidesWhetherTheSaveWritesAMark \
-    testUTF16EntriesHaveTheNamesInTheSpec \
-    testSessionFileStaysReadableByOlderBuilds; do
+red=(
+    testPluginWritesLeaveNoCarriageReturnInTheBuffer
+    testReplaceSelectionPutsTheCaretAfterTheNormalizedText
+    testSaveAfterPluginInsertWritesOnlyTheDocumentsLineEnding
+    testBOMlessUTF16DecodesAndEncodesToTheSameBytes
+    testBOMlessUTF16FilesSaveWithoutGainingAMark
+    testBOMlessUTF16EncodingSurvivesReloadSessionAndSaveAs
+    testChoosingAUTF16FormDecidesWhetherTheSaveWritesAMark
+    testUTF16EntriesHaveTheNamesInTheSpec
+    testSessionFileStaysReadableByOlderBuilds
+)
+for test in "${red[@]}"; do
     grep -q "$test\]' failed" "$scratch/log" || { echo "did not fail: $test" >&2; exit 1; }
 done
 # Controls: a run where everything fails proves nothing.
@@ -39,8 +41,18 @@ for test in \
     testABOMlessFileThatCouldNotBeRecognisedIsSavedWithAMark; do
     grep -q "$test\]' passed" "$scratch/log" || { echo "control did not pass: $test" >&2; exit 1; }
 done
-# Each red test must fail at an assertion about behaviour, not at a setup line.
-if grep -E "TextFidelityTests\.swift:[0-9]+: error: .*(XCTUnwrap|threw error)" "$scratch/log"; then
+# Each red test must fail at an assertion about behaviour, not in setup. Setup fails by
+# throwing (the open helper, XCTUnwrap, the plugin loader), which XCTest reports as an
+# unexpected failure, so none is allowed; and every red test needs its own failed
+# XCTAssertEqual, the form all the behaviour assertions take.
+if grep -Eq 'Executed 13 tests, with [0-9]+ failures \(0 unexpected\)' "$scratch/log"; then :; else
+    echo 'a test threw: a failure in setup, before the behaviour it names' >&2; exit 1
+fi
+if grep -E "TextFidelityTests\.swift:[0-9]+: error: .*(XCTUnwrap|caught error|threw error)" "$scratch/log"; then
     echo 'a test failed in setup, before the behaviour it names' >&2; exit 1
 fi
+for test in "${red[@]}"; do
+    grep -Eq "error: -\[NoteClarityTests\.TextFidelityTests $test\] : XCTAssertEqual failed" "$scratch/log" \
+        || { echo "no behaviour assertion failed in: $test" >&2; exit 1; }
+done
 grep -E 'Executed [0-9]+ tests' "$scratch/log" | tail -1

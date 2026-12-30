@@ -7,7 +7,7 @@ linear: APPS-90
 ---
 # Plan: fix P2-06 and P2-07
 
-Inputs: `intent.md` and `spec.md` in this folder. Requirements R1 to R8 and checks A1 to A13
+Inputs: `intent.md` and `spec.md` in this folder. Requirements R1 to R9 and checks A1 to A15
 are the spec's.
 
 ## Files that change
@@ -45,11 +45,11 @@ are the spec's.
    gate and Codex pass. Check the GitHub mirror build at the merge commit.
 
 ## Risks
-- A test that cannot be made to fail on `56e9ee4` means the finding is not as read. Stop
+- A test that cannot be made to fail on `8432bf3` means the finding is not as read. Stop
   and report it; do not adjust the test until it fails.
 - The tests use the test host's own support folder, so the real session is never written.
-- The save check runs the detector on every BOM-less UTF-16 save. It reads the first 1024
-  bytes only, so the cost does not grow with the file.
+- The save check runs the detector on every BOM-less UTF-16 save: one more pass over the
+  file's bytes.
 - The renamed labels appear in two toasts that print the encoding's name. They follow the
   model's names with no further change.
 - Review rounds that keep finding new P2s: the change is small and in model code, so stop
@@ -64,9 +64,10 @@ the plugin contract check, the README sentence, the screenshot, and the Codex re
 
 ## Options not taken
 - A separate "no BOM" flag on the document. James chose new encoding values (spec C1).
-- Normalizing inside `EditorController`. Its other callers already pass LF text, and the
-  plugin boundary is where foreign text enters.
-- An in-app notice for the downgrade case. James chose a README note (spec C2).
+- Normalizing inside `EditorController`. That would also cover Find and Replace, which is
+  an older gap left open as P2-21 (spec C9); this change is the three plugin writes.
+- A warning about older builds, in the app or the README. The session file stays readable
+  by them instead (spec C2).
 - Remembering the encoding across reload and restore, as Codex suggested for its round 1
   finding. James chose the check at the save (spec C8).
 

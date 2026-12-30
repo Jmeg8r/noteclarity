@@ -70,8 +70,9 @@ final class TextFidelityTests: XCTestCase {
         while !same(app.activeDocument?.url, url), Date() < deadline {
             RunLoop.main.run(until: Date().addingTimeInterval(0.02))
         }
-        let document = try XCTUnwrap(app.activeDocument)
-        XCTAssertTrue(same(document.url, url))
+        guard let document = app.activeDocument, same(document.url, url) else {
+            throw CocoaError(.fileReadUnknown, userInfo: [NSFilePathErrorKey: url.path])
+        }
         return document
     }
 
@@ -132,11 +133,18 @@ final class TextFidelityTests: XCTestCase {
 
         controller.textView.setSelectedRange(NSRange(location: 0, length: 1))
         context.evaluateScript("noteclarity.editor.replaceSelection('x\\r\\ny\\rz')")
-        XCTAssertFalse(controller.text.contains("\r"))
+        XCTAssertEqual(controller.text, "x\ny\nz\nb\nc\n")
+        XCTAssertFalse(controller.text.utf16.contains(13))
 
         context.evaluateScript("noteclarity.editor.setText('one')")
         context.evaluateScript("noteclarity.editor.insertAt(0, 'p\\r\\nq\\r')")
         XCTAssertEqual(controller.text, "p\nq\none")
+
+        // A combining mark after the line ending must not hide it from the conversion.
+        for (script, call) in [("setText('x\\r\\n\\u0301y')", "CRLF"), ("setText('x\\r\\u0301y')", "CR")] {
+            context.evaluateScript("noteclarity.editor.\(script)")
+            XCTAssertEqual(Array(controller.text.utf16), [120, 10, 769, 121], call)
+        }
     }
 
     func testReplaceSelectionPutsTheCaretAfterTheNormalizedText() throws {
@@ -161,7 +169,12 @@ final class TextFidelityTests: XCTestCase {
         context.evaluateScript("noteclarity.editor.insertAt(0, 'x\\r\\ny\\r\\n')")
 
         XCTAssertTrue(app.save(document))
-        XCTAssertEqual(String(decoding: try Data(contentsOf: url), as: UTF8.self), "x\r\ny\r\na\r\nb\r\n")
+        XCTAssertEqual(try Data(contentsOf: url), Data("x\r\ny\r\na\r\nb\r\n".utf8))
+
+        // The same with a combining mark straight after a line ending.
+        context.evaluateScript("noteclarity.editor.setText('x\\r\\n\\u0301y\\n')")
+        XCTAssertTrue(app.save(document))
+        XCTAssertEqual(Array(try Data(contentsOf: url)), [120, 13, 10, 0xCC, 0x81, 121, 13, 10])
     }
 
     // MARK: - P2-07: byte-order mark
@@ -217,7 +230,8 @@ final class TextFidelityTests: XCTestCase {
             XCTAssertEqual(document.encoding.rawValue, stored, "reload \(name)")
 
             // Session save and restore of the clean tab.
-            _ = try restore([url])
+            let entries = try restore([url])
+            XCTAssertEqual(entries.first?["noBOM"] as? Bool, true, "session entry \(name)")
             document = try restored(url)
             XCTAssertEqual(document.currentText, longer, "restore \(name)")
             XCTAssertEqual(document.encoding.rawValue, stored, "restore \(name)")
@@ -243,6 +257,16 @@ final class TextFidelityTests: XCTestCase {
         app.setEncoding(.utf16le)
         XCTAssertTrue(app.save(document))
         XCTAssertEqual(try Data(contentsOf: url), marked)
+
+        // Choosing the BOM-less form for text that could not be read back as it: the
+        // save keeps the mark, the document says so, and so does a message.
+        try edit(document, to: "\u{4F60}\u{597D}")
+        app.setEncoding(unmarkedEncoding(bigEndian: false))
+        XCTAssertEqual(document.encoding.rawValue, "utf16leNoBOM")
+        XCTAssertTrue(app.save(document))
+        XCTAssertEqual(try Data(contentsOf: url), utf16("\u{4F60}\u{597D}", bigEndian: false, mark: true))
+        XCTAssertEqual(document.encoding, .utf16le)
+        XCTAssertTrue(app.toasts.contains { $0.text.contains("byte-order mark") && $0.text.contains("UTF-16 LE (no BOM)") })
     }
 
     func testABOMlessFileThatCouldNotBeRecognisedIsSavedWithAMark() throws {
@@ -258,8 +282,23 @@ final class TextFidelityTests: XCTestCase {
 
             let written = try Data(contentsOf: url)
             XCTAssertEqual(written, utf16("\u{4F60}\u{597D}", bigEndian: bigEndian, mark: true), name)
-            XCTAssertEqual(document.encoding.rawValue, bigEndian ? "utf16be" : "utf16le", name)
-            XCTAssertEqual(FileEncoding.decode(written).text, "\u{4F60}\u{597D}", name)
+            let marked = bigEndian ? "utf16be" : "utf16le"
+            XCTAssertEqual(document.encoding.rawValue, marked, name)
+            // The app reads its own file back as what it wrote.
+            app.askReload = { _, _ in true }
+            app.reloadActiveFromDisk()
+            XCTAssertEqual(document.currentText, "\u{4F60}\u{597D}", "reload \(name)")
+            XCTAssertEqual(document.encoding.rawValue, marked, "reload \(name)")
+
+            // An emptied document is the mark alone, so the encoding is still there to read.
+            try edit(document, to: "")
+            XCTAssertTrue(app.save(document))
+            XCTAssertEqual(try Data(contentsOf: url), utf16("", bigEndian: bigEndian, mark: true), "empty \(name)")
+            app.reloadActiveFromDisk()
+            XCTAssertEqual(document.encoding.rawValue, marked, "empty reload \(name)")
+            try edit(document, to: "ab")
+            XCTAssertTrue(app.save(document))
+            XCTAssertEqual(try Data(contentsOf: url), utf16("ab", bigEndian: bigEndian, mark: true), "after empty \(name)")
         }
     }
 
@@ -335,6 +374,9 @@ final class TextFidelityTests: XCTestCase {
     private struct OlderSessionState: Decodable {
         var docs: [OlderSessionDoc]
         var activeIndex: Int
+        var sidebarVisible: Bool?
+        var rightPanelVisible: Bool?
+        var bottomPanelVisible: Bool?
     }
 
     func testSessionFileStaysReadableByOlderBuilds() throws {
@@ -353,6 +395,7 @@ final class TextFidelityTests: XCTestCase {
             XCTAssertFalse(older.docs.isEmpty, name)
             let draft = try restored(url)
             XCTAssertTrue(draft.isDirty, name)
+            XCTAssertEqual(draft.currentText, Self.sample + "draft\n", name)
             XCTAssertEqual(draft.encoding.rawValue, unmarkedStoredValue(bigEndian: bigEndian), name)
         }
     }

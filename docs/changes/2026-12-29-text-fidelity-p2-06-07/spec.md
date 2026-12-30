@@ -104,8 +104,9 @@ list as open.
   for a clean tab and for an unsaved draft. (C2)
 - **R9.** When a BOM-less UTF-16 document is saved and the bytes about to be written would
   not be detected as that same encoding, the save writes the marked form of that byte
-  order instead, the document's encoding becomes the marked one, and a message says so
-  after the write succeeds. An empty document is written as an empty file. (C8)
+  order instead, the document's encoding becomes the marked one after the write succeeds,
+  and a message then says so. "Not detected as that same encoding" includes bytes read as
+  the other byte order, and an emptied document, which is written as the mark alone. (C8)
 
 ## Design
 **Line endings (R1 to R3).** In `PluginInstance.swift`, the three write calls pass the
@@ -131,9 +132,15 @@ the marked value of the same byte order in `encoding` and `noBOM: true`; reading
 them. `FileEncoding` provides both directions, so the session code holds no table.
 
 **Save check (R9).** In `AppState.write`, after the text is encoded and before the write:
-for a BOM-less encoding with non-empty bytes, if `FileEncoding.decode` of those bytes does
-not return the same encoding, the document's encoding is set to the marked form and the
-text is encoded again. The message is shown after `FileSaver.write` succeeds.
+for a BOM-less encoding, if `FileEncoding.decode` of those bytes does not return the same
+encoding, the text is encoded again in the marked form. Once `FileSaver.write` succeeds the
+document's encoding is set to the marked form and the message is shown; a failed write
+changes neither. `decode` samples 1024 bytes for its zero-byte test and then converts the
+whole data, so the check costs one more pass over the file.
+
+**Line-ending replacement.** `LineEnding.normalizeToLF` and `serialize` compare literally.
+The default comparison treats a line ending followed by a combining mark as one unit, so
+it could leave a CR in place or double a newline (Codex round 2 on PR 33).
 
 `FileEncoding` gets a list of the encodings offered for new files, which is the five
 existing cases. `SettingsView` uses that list; `StatusBarView` keeps using all cases.
@@ -172,8 +179,10 @@ ignore it (C2). Nothing is logged that was not logged before.
   BOM-less encoding back. Fails on `8432bf3`.
 - **A15 (R9).** A test opens a BOM-less file of four Latin and two CJK characters, in LE
   and in BE, deletes the Latin ones and saves. The file has a mark, the document's encoding
-  is the marked one, and a reload shows the same text. Passes on `8432bf3`, where every
-  UTF-16 save wrote a mark; it is the control that the fix did not lose that protection.
+  is the marked one, and a reload through the app shows the same text. It then empties the
+  document and saves: the file is the mark alone, and text typed after a reload is saved as
+  UTF-16 with a mark. Passes on `8432bf3`, where every UTF-16 save wrote a mark; it is the
+  control that the fix did not lose that protection. The message of R9 is asserted in A11.
 - **A11 (R5).** A test opens a UTF-16 file with a mark, chooses the BOM-less form, saves,
   and asserts the bytes have no mark; then the reverse. Fails on `8432bf3`.
 - **A12 (R4).** A test decodes BOM-less UTF-16 LE and BE bytes with `FileEncoding.decode`

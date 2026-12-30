@@ -43,8 +43,8 @@ without the user asking, and neither is marked fixed:
 Both were read in the code on `main` at `56e9ee4`. Neither has been reproduced by a test yet.
 
 ## Proposed outcome
-Text a plugin writes into the editor has the same line endings as text the user typed: the
-buffer holds LF only, and a save writes the document's one line ending. The caret after
+Text a plugin writes into the editor is held as LF, like pasted text, and a save after it
+writes the document's one line ending. The caret after
 `replaceSelection` sits at the end of the inserted text.
 
 A UTF-16 file opened without a byte-order mark is saved without one, and one opened with a
@@ -66,8 +66,9 @@ both see any new value.
 
 ## Out of scope
 P2-10 to P2-20, and everything the spec of `2026-12-23-p2-data-integrity` lists as not
-promised. What a plugin reads back from the editor (`getText`, `getSelection`) is unchanged:
-it already sees LF text. Files with mixed line endings keep the question PR 28 added.
+promised. The plugin read calls (`getText`, `getSelection`) do not change; what they
+return after a plugin write is now LF text. Find and Replace and typed input can still put a
+carriage return in the buffer (P2-21, P2-22). Files with mixed line endings keep the question PR 28 added.
 
 ## Success signals
 - A new test opens BOM-less UTF-16 LE and BE bytes, encodes the decoded text again, and gets
