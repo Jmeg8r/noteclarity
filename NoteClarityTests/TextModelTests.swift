@@ -226,4 +226,62 @@ final class TextModelTests: XCTestCase {
         XCTAssertEqual(LineIndex.of(11, in: starts), 2)
         XCTAssertEqual(LineIndex.of(100, in: starts), 3)
     }
+
+    func testPositionsFollowTheirTextWhenLineEndingsAreConverted() {
+        // a CR LF U+0301 b CR c LF f: line starts on LF alone are [0, 3, 8].
+        let text = "a\r\n\u{0301}b\rc\nf"
+        XCTAssertEqual(Array(LineEnding.normalizeToLF(text).utf16), Array("a\n\u{0301}b\nc\nf".utf16))
+        XCTAssertEqual([0, 1, 2, 3, 5, 6, 8, 9, 99].map { LineEnding.offsetAfterNormalizing($0, in: text) },
+                       [0, 1, 1, 2, 4, 5, 7, 8, 8])
+        XCTAssertEqual(LineEnding.offsetAfterNormalizing(-4, in: text), 0)
+        XCTAssertEqual(LineEnding.offsetAfterNormalizing(Int.max, in: text), 8)
+        XCTAssertEqual(LineEnding.lineNumbersAfterNormalizing(text), [0, 1, 3])
+        XCTAssertEqual(LineEnding.lineNumbersAfterNormalizing("x\ny\nz"), [0, 1, 2])
+        XCTAssertEqual(LineEnding.lineNumbersAfterNormalizing("x\ry"), [0], "a lone CR adds no line counted on LF")
+        XCTAssertEqual(LineEnding.lineNumbersAfterNormalizing("\r\r\nq\r"), [0, 2])
+        XCTAssertEqual(LineEnding.lineNumbersAfterNormalizing(""), [0])
+        XCTAssertEqual(LineEnding.offsetAfterNormalizing(3, in: "x\ny\nz"), 3)
+    }
+
+    func testTextForSaveConvertsOnlyWhenTheFileReadsBackAsTheSameText() {
+        func saved(_ ending: LineEnding, _ buffer: String, _ encode: @escaping (String) -> Data?) -> [UInt16] {
+            Array(ending.textForSave(buffer, encode: encode).utf16)
+        }
+        let utf8: (String) -> Data? = { FileEncoding.utf8.encodeExact($0) }
+        XCTAssertEqual(saved(.lf, "a\r\nb\rc\r\r\nd", utf8), Array("a\nb\nc\n\nd".utf16))
+        XCTAssertEqual(saved(.crlf, "a\r\nb\rc\nd", utf8), Array("a\r\nb\r\nc\r\nd".utf16))
+        XCTAssertEqual(saved(.cr, "a\r\nb\rc\nd", utf8), Array("a\rb\rc\rd".utf16))
+        XCTAssertEqual(saved(.crlf, "a\nb", utf8), Array("a\r\nb".utf16))
+        XCTAssertEqual(saved(.lf, "a\r\n\u{4F60}\r", { FileEncoding.utf16le.encodeExact($0) }), Array("a\n\u{4F60}\n".utf16))
+
+        // Converted, the bytes are detected as UTF-16; as they are, as UTF-8.
+        let nul = "A\r\nB\u{0000}"
+        XCTAssertEqual(FileEncoding.decode(Data(nul.utf8)).encoding, .utf8)
+        XCTAssertNotEqual(FileEncoding.decode(Data("A\nB\u{0000}".utf8)).encoding, .utf8)
+        XCTAssertEqual(saved(.lf, nul, utf8), Array(nul.utf16))
+        // The same with a character Latin-1 cannot hold, once UTF-8 is chosen for the save.
+        let euro = "\u{20AC}\r\nA\u{0000}"
+        XCTAssertNil(FileEncoding.latin1.encodeExact(euro))
+        XCTAssertEqual(saved(.lf, euro, { FileEncoding.latin1.encodeExact($0) }), Array("\u{20AC}\nA\u{0000}".utf16),
+                       "nothing to compare while the text cannot be encoded")
+        XCTAssertEqual(saved(.lf, euro, utf8), Array(euro.utf16))
+        XCTAssertEqual(saved(.lf, euro, { FileEncoding.latin1.encodeLossy($0) }), Array(euro.utf16))
+
+        // Both forms are detected as the same encoding, UTF-16, but read back as other text.
+        let spread = "A\u{0000}\r\u{0000}B\u{0000}\r\u{0000}C\u{0000}"
+        let asItIs = LineEnding.crlf.serialize(spread)
+        let converted = LineEnding.crlf.serialize(LineEnding.normalizeToLF(spread))
+        XCTAssertEqual(FileEncoding.decode(Data(asItIs.utf8)).encoding, FileEncoding.decode(Data(converted.utf8)).encoding)
+        XCTAssertEqual(saved(.crlf, spread, utf8), Array(asItIs.utf16))
+
+        // No NUL in the text: a BOM-less UTF-16 file too short to be recognised once converted.
+        XCTAssertEqual(saved(.lf, "\r\n", { FileEncoding.utf16leNoBOM.encodeExact($0) }), Array("\r\n".utf16))
+
+        // A NUL alone is not the exception: in a longer text one NUL is too few for the
+        // UTF-16 detection either way, and the text is converted.
+        let alike = "Hello\r\nworld\u{0000}"
+        XCTAssertEqual(FileEncoding.decode(Data(alike.utf8)).encoding, .utf8)
+        XCTAssertEqual(saved(.lf, alike, utf8), Array("Hello\nworld\u{0000}".utf16))
+    }
+
 }

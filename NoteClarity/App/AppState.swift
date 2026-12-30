@@ -624,15 +624,24 @@ final class AppState: ObservableObject {
         if document.hasMixedLineEndings {
             guard confirmMixedEndingsSave(document) else { return false }
         }
-        let serialized = document.lineEnding.serialize(document.currentText)
+        // Text can reach the buffer with a CRLF or a lone CR in it (a replacement, typed
+        // input, AppKit's own entry points). The whole text is converted once, here, so the
+        // file holds only the document's line ending, unless `textForSave` finds that the
+        // converted file would not read back as the same text. It is asked again for each
+        // encoder this save turns to, since the answer depends on the bytes.
+        let buffer = document.currentText
+        let ending = document.lineEnding
+        var serialized = ending.textForSave(buffer) { document.encoding.encodeExact($0) }
         var encoded = document.encoding.encodeExact(serialized)
         // Without a mark nothing in the file says it is UTF-16, so the next read
         // has to recognise it. When it would not, the mark goes back on.
         var gainsMark: FileEncoding?
         let chosen = document.encoding
         if let bytes = encoded, !chosen.isRecognised(in: bytes) {
-            gainsMark = chosen.marked
-            encoded = gainsMark?.encodeExact(serialized)
+            let marked = chosen.marked
+            gainsMark = marked
+            serialized = ending.textForSave(buffer) { marked.encodeExact($0) }
+            encoded = marked.encodeExact(serialized)
         }
         if encoded == nil {
             // Exact encoding impossible (e.g. emoji into Latin-1). Never
@@ -641,10 +650,13 @@ final class AppState: ObservableObject {
             switch promptUnencodableSave(for: document) {
             case .convertToUTF8:
                 document.encoding = .utf8
+                serialized = ending.textForSave(buffer) { FileEncoding.utf8.encodeExact($0) }
                 encoded = FileEncoding.utf8.encodeExact(serialized)
                 showToast("Converted to UTF-8.")
             case .saveLossy:
-                encoded = document.encoding.encodeLossy(serialized)
+                let lossy = document.encoding
+                serialized = ending.textForSave(buffer) { lossy.encodeLossy($0) }
+                encoded = lossy.encodeLossy(serialized)
                 showToast("Saved with unrepresentable characters replaced.")
             case .cancel:
                 return false
@@ -1313,6 +1325,16 @@ final class AppState: ObservableObject {
                 if entry.language != nil { document.languageIsManual = true }
                 document.pendingCursor = entry.cursor
                 document.lineMarkers.bookmarks = Set(entry.bookmarks ?? [])
+                // A draft can hold a carriage return, as the buffer can. Its text was
+                // converted above, so its positions move to the same text. A bookmark on a
+                // line the draft does not have points at nothing and is dropped.
+                if let draft = draftText, draft.utf16.contains(0x0D) {
+                    document.pendingCursor = LineEnding.offsetAfterNormalizing(entry.cursor, in: draft)
+                    let numbers = LineEnding.lineNumbersAfterNormalizing(draft)
+                    document.lineMarkers.bookmarks = Set((entry.bookmarks ?? []).compactMap {
+                        numbers.indices.contains($0) ? numbers[$0] : nil
+                    })
+                }
                 guard makeRoom(for: document) else { continue }
                 documents.append(document)
                 if document.url != nil { startWatching(document) }

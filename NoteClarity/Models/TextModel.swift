@@ -267,6 +267,58 @@ enum LineEnding: String, Codable, CaseIterable, Identifiable {
             .replacingOccurrences(of: "\r", with: "\n", options: .literal)
     }
 
+    /// Where a UTF-16 offset in `text` is once `normalizeToLF` has run over it: every CRLF
+    /// before it has lost one unit.
+    static func offsetAfterNormalizing(_ offset: Int, in text: String) -> Int {
+        let units = Array(text.utf16)
+        let end = max(0, min(offset, units.count))
+        var removed = 0
+        for index in 0..<end where units[index] == 0x0D && index + 1 < units.count && units[index + 1] == 0x0A {
+            removed += 1
+        }
+        return end - removed
+    }
+
+    /// For each line of `text`, counted on LF alone, the number that line has once
+    /// `normalizeToLF` has run over it: every lone CR above it has become a line ending
+    /// too. One entry per line `text` has, so a line number outside it has no entry.
+    static func lineNumbersAfterNormalizing(_ text: String) -> [Int] {
+        let units = Array(text.utf16)
+        var numbers = [0]
+        var line = 0
+        for (index, unit) in units.enumerated() {
+            if unit == 0x0A {
+                line += 1
+                numbers.append(line)
+            } else if unit == 0x0D, !(index + 1 < units.count && units[index + 1] == 0x0A) {
+                line += 1
+            }
+        }
+        return numbers
+    }
+
+    /// The text a save writes for `buffer`: every CRLF and every lone CR in it as this line
+    /// ending, by one conversion of the whole text.
+    ///
+    /// The converted text is used only when reading the file back gives the same text as
+    /// reading back what a save wrote before this function existed. Converting changes the
+    /// number of bytes, and the encoding detection counts zero bytes by position, so the
+    /// same text one byte shorter can be read as another encoding or as other characters.
+    /// Both candidates are therefore encoded with `encode`, the encoder this save will use,
+    /// and decoded as a read would. When the detected encodings or the texts differ, the
+    /// buffer is serialized as it is. When `encode` cannot encode a candidate there is
+    /// nothing to compare, and the caller asks again once an encoder is chosen.
+    func textForSave(_ buffer: String, encode: (String) -> Data?) -> String {
+        let converted = serialize(LineEnding.normalizeToLF(buffer))
+        guard buffer.utf16.contains(0x0D) else { return converted }
+        let asItIs = serialize(buffer)
+        guard let new = encode(converted), let old = encode(asItIs) else { return converted }
+        let readNew = FileEncoding.decode(new), readOld = FileEncoding.decode(old)
+        let sameText = LineEnding.normalizeToLF(readNew.text).utf16
+            .elementsEqual(LineEnding.normalizeToLF(readOld.text).utf16)
+        return readNew.encoding == readOld.encoding && sameText ? converted : asItIs
+    }
+
     func serialize(_ lfText: String) -> String {
         guard self != .lf else { return lfText }
         // Scalar by scalar, so a combining mark after a line ending cannot hide it. A bare

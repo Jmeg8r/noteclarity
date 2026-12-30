@@ -273,12 +273,20 @@ its own questions is on screen.
 
 ## Added on 2026-12-30, reported by Codex on PR 33
 
-Older than PR 33 and outside it. Read by Codex, not reproduced.
+Older than PR 33 and outside it. Read by Codex; reproduced by the tests of PR 34.
 
-- **P2-21 Find and Replace can put carriage returns into the editor.** A literal replacement
-  or a regex template is inserted as typed (`Search.swift`, replace and replace all).
-- **P2-22 Text inserted directly into the editor is not converted to LF.** Only the paste
-  override converts it (`CodeTextView.swift`, `insertText`).
+- **P2-21 (answered at the save by PR 34) Find and Replace can put carriage returns into
+  the editor.** It still can: a literal replacement is inserted as typed, and a regex
+  template as expanded (`Search.swift`, replace and replace all). What PR 34 changes is
+  the file: a save converts the whole text, so only the document's line ending is written
+  (only when the converted file would read back as the same text; otherwise the buffer
+  is written as it is, as before).
+- **P2-22 (answered at the save by PR 34) Text inserted directly into the editor is not
+  converted to LF.** It still is not; only the paste override converts
+  (`CodeTextView.swift`, `insertText`). The save converts the whole text, as for P2-21.
+  Until the file is saved and opened again, a lone CR in the buffer is a line break on
+  screen that the line count does not see. Converting on entry was tried in PR 34 and
+  dropped after four review rounds (James, 2026-12-30; the change's `plan.md`, Deviations).
 
 Accepted as limits of PR 33, not fixed (James, 2026-12-30). Codex round 5 graded both P2.
 The first was measured by Codex in rounds 5 and 6 on the normalizing and line-start code
@@ -297,15 +305,30 @@ reproduced in a running app.
   is a toast in the main window; a save chosen in the quit question after the last window
   closed has no window to show it. The file is written correctly (spec C10).
 
-Open, reported by Codex round 6 on PR 33, calculated in memory and not reproduced in a
-running app:
+Reported by Codex round 6 on PR 33, calculated in memory; reproduced by a test of PR 34,
+which fixes it:
 
-- **P2-25 A draft whose text holds a carriage return can reopen with a shifted bookmark or
-  cursor.** Draft restore normalizes the text again (`AppState.swift`, `restoreSession`)
-  and applies the saved positions unchanged. A CR can only be in the buffer through
-  P2-21 or P2-22. Before PR 33 a CR directly before a combining mark survived that second
-  pass, so the positions still fitted; now it becomes an LF (a bookmark below it lands
-  one line early) and a CRLF there loses a unit (the cursor lands one unit late).
+- **P2-25 (fixed by PR 34) A draft whose text holds a carriage return can reopen with a
+  shifted bookmark or cursor.** Restore now moves the saved positions to the same text in
+  the converted draft, and drops a bookmark on a line the draft does not have. As found:
+  draft restore normalizes the text again (`AppState.swift`, `restoreSession`) and applies
+  the saved positions unchanged, so a CR that becomes an LF adds a line above a bookmark
+  and a CRLF that becomes an LF takes a unit from before the cursor.
+
+Open, reported by Codex round 7 on PR 34 and left by it (James, 2026-12-30: "Waive and
+merge"). Codex checked the byte sequences in memory; neither was reproduced in a running
+app. Neither loses text.
+
+- **P2-26 A save can take a file one byte past the 50 MB open limit.** The save converts a
+  lone CR in a CRLF document to CRLF, one byte more. A file that was at the limit is then
+  refused on open, reload and session restore (`TextFileReader.swift`, `sizeLimit`;
+  `LineEnding.textForSave` does not look at the limit). The file itself is intact.
+- **P2-27 The mark-gained message can give a reason that no longer holds.** For a BOM-less
+  UTF-16 document, `write` asks `textForSave` again under the marked encoder, which can
+  then choose the converted text; the message still says the text would not be read back
+  without a mark (`AppState.swift`, `write`). The saved file is correct.
+- Also from that round, P3: no test drives the three places in `write` that ask
+  `textForSave` again (the marked form, Convert to UTF-8, the lossy save).
 
 ## Found in the old checkout, already fixed on `main`
 
