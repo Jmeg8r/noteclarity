@@ -7,22 +7,25 @@ final class SavingQuestionTests: XCTestCase {
     private struct Prerequisite: Error, CustomStringConvertible { let description: String }
 
     private let app = AppState.shared
-    private var folder: URL!
+    /// Set last in setup. nil means setup failed, and teardown has nothing of its own to undo.
+    private var folder: URL?
     private var originalConfirm: ((Document) -> Bool)!
     private var originalAskSave: ((Document) -> AppState.SaveChoice)!
 
     override func setUpWithError() throws {
+        // First, before anything is touched: these tests rewrite the session file of the
+        // profile the app runs with, which the scheme makes a scratch one.
+        try need(AppProfile.isIsolated, "NOTECLARITY_SUPPORT_DIR is not set, so this would touch the real profile")
         let created = FileManager.default.temporaryDirectory.appendingPathComponent("nc-question-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: created, withIntermediateDirectories: true)
         // Resolved, because the app stores resolved paths and /var is a link.
-        folder = try FileSaver.target(of: created)
         originalConfirm = app.confirmMixedEndingsSave
         originalAskSave = app.askSaveBeforeClosing
-        // The scheme points the app at a scratch profile; these tests rewrite its session file.
-        try need(AppProfile.isIsolated, "NOTECLARITY_SUPPORT_DIR is not set, so this would touch the real profile")
+        folder = try FileSaver.target(of: created)
     }
 
     override func tearDownWithError() throws {
+        guard let folder else { return }
         app.confirmMixedEndingsSave = originalConfirm
         app.askSaveBeforeClosing = originalAskSave
         for document in ownTabs {
@@ -43,10 +46,18 @@ final class SavingQuestionTests: XCTestCase {
         XCTAssertEqual(try actual(), expected, "BEHAVIOUR: \(what)", line: line)
     }
 
-    private var ownTabs: [Document] { app.documents.filter { $0.url?.path.contains("nc-question-") == true } }
+    /// Tabs with a name in this test's own folder, in the form a tab's name is stored in.
+    private var ownTabs: [Document] {
+        guard let folder else { return [] }
+        let prefix = folder.standardizedFileURL.path + "/"
+        return app.documents.filter { $0.url?.path.hasPrefix(prefix) == true }
+    }
+
+    /// Only used after setup, which sets the folder.
+    private func path(_ name: String) -> URL { folder!.appendingPathComponent(name) }
 
     private func file(_ name: String, _ text: String) throws -> URL {
-        let url = folder.appendingPathComponent(name)
+        let url = path(name)
         try Data(text.utf8).write(to: url)
         return url
     }
@@ -100,7 +111,7 @@ final class SavingQuestionTests: XCTestCase {
     // MARK: P2-10 a file moved away during the close or quit question
 
     func testClosingDoesNotRecreateAFileMovedDuringTheQuestion() throws {
-        let old = try file("old.txt", "saved"), new = folder.appendingPathComponent("new.txt")
+        let old = try file("old.txt", "saved"), new = path("new.txt")
         let document = try open(old)
         try edit(document, to: "edited")
         var moved = false
@@ -114,6 +125,7 @@ final class SavingQuestionTests: XCTestCase {
         expect(contents(new), "saved", "the moved file is left alone")
         expect(ownTabs.map(\.currentText), ["edited"], "the tab stays open with its text")
         expect(document.isDirty, true, "the text still counts as unsaved")
+        expect(app.toasts.contains { $0.text.contains("nothing was saved") && $0.text.contains(old.path) }, true, "a message says so")
         // The user knows now, so the same answer writes the file.
         app.askSaveBeforeClosing = { _ in .save }
         app.requestClose(document)
@@ -123,10 +135,11 @@ final class SavingQuestionTests: XCTestCase {
     func testClosingOthersDoesNotRecreateAFileMovedDuringAnEarlierQuestion() throws {
         let keep = try open(file("keep.txt", "keep"))
         let first = try file("first.txt", "one"), second = try file("second.txt", "two")
-        let moved = folder.appendingPathComponent("moved.txt")
+        let moved = path("moved.txt")
         let one = try open(first), two = try open(second)
         try edit(one, to: "one edited")
         try edit(two, to: "two edited")
+        try need(app.documents.filter(\.isDirty).count == 2, "another tab is dirty too")
         var asked: [UUID] = [], markedBeforeItsQuestion = false
         app.askSaveBeforeClosing = { document in
             asked.append(document.id)
@@ -149,7 +162,7 @@ final class SavingQuestionTests: XCTestCase {
 
     func testQuittingDoesNotRecreateAFileMovedDuringAnyQuestion() throws {
         let first = try file("first.txt", "one"), second = try file("second.txt", "two")
-        let moved = folder.appendingPathComponent("moved.txt")
+        let moved = path("moved.txt")
         let one = try open(first), two = try open(second)
         try edit(one, to: "one edited")
         try edit(two, to: "two edited")
@@ -175,6 +188,7 @@ final class SavingQuestionTests: XCTestCase {
         try need(contents(moved) == "two", "the file was not moved")
         expect(contents(first), "one edited", "the first tab is saved")
         expect(contents(second), nil, "nothing is written at the old name")
+        expect(app.documents.contains { $0.id == two.id }, true, "the tab stays open")
         expect(two.currentText, "two edited", "the text is still there")
         expect(two.isDirty, true, "the text still counts as unsaved")
     }
@@ -197,7 +211,7 @@ final class SavingQuestionTests: XCTestCase {
 
     func testAReopenedTabKeepsItsFileWhenItsLinkWasRedirected() throws {
         let mine = try file("mine.txt", "mine"), other = try file("other.txt", "other")
-        let link = folder.appendingPathComponent("link.txt")
+        let link = path("link.txt")
         try point(link, to: mine)
         try reopen(open(link)) { try point(link, to: other) }
         expect(ownTabs.map(\.currentText), ["mine"], "the tab shows the file it had")
@@ -206,7 +220,7 @@ final class SavingQuestionTests: XCTestCase {
 
     func testATabWhoseFileIsGoneDoesNotReopenAsAnotherFile() throws {
         let mine = try file("mine.txt", "mine"), other = try file("other.txt", "other")
-        let link = folder.appendingPathComponent("link.txt")
+        let link = path("link.txt")
         try point(link, to: mine)
         try reopen(open(link)) {
             try FileManager.default.removeItem(at: mine)
@@ -231,18 +245,18 @@ final class SavingQuestionTests: XCTestCase {
 
     /// Control: a session from a version that stored no file details is read by name.
     func testATabFromAnOlderSessionReopensByName() throws {
-        let mine = try file("mine.txt", "mine")
-        let link = folder.appendingPathComponent("link.txt")
+        let mine = try file("mine.txt", "mine"), other = try file("other.txt", "other")
+        let link = path("link.txt")
         try point(link, to: mine)
-        try reopen(open(link), without: ["target", "disk"]) {}
-        expect(ownTabs.map(\.currentText), ["mine"], "the tab reopens")
+        try reopen(open(link), without: ["target", "disk"]) { try point(link, to: other) }
+        expect(ownTabs.map(\.currentText), ["other"], "the tab reopens with what its name leads to")
     }
 
     // MARK: P2-12 a tag or access list added during a question
 
     func testATagAndAnAccessRuleAddedDuringAQuestionSurviveTheSave() throws {
         for (name, isHardLinked) in [("replaced.txt", false), ("in-place.txt", true)] {
-            let url = try file(name, "a\r\nb\n"), sibling = folder.appendingPathComponent("second-name.txt")
+            let url = try file(name, "a\r\nb\n"), sibling = path("second-name.txt")
             if isHardLinked { try FileManager.default.linkItem(at: url, to: sibling) }
             let before = try XCTUnwrap(FileStamp.of(url)).identity
             let document = try open(url)
