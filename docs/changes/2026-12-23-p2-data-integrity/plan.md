@@ -3,7 +3,7 @@ change: 2026-12-23-p2-data-integrity
 status: accepted
 track: T2
 intent: ./intent.md
-linear: pending
+linear: APPS-87
 ---
 # Plan: fix the five P2 findings
 

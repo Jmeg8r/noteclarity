@@ -5,7 +5,7 @@ track: T3
 intent: ./intent.md
 spec: ./spec.md
 accepted_by: james (2026-11-09)
-linear: pending
+linear: APPS-85
 ---
 # Plan: forge AI review gate in noteclarity
 

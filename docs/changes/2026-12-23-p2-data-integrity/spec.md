@@ -4,7 +4,7 @@ status: accepted
 track: T2
 intent: ./intent.md
 accepted_by: claude
-linear: pending
+linear: APPS-87
 skills_in_force: []
 chatprd_review_status: not-run:repo not in chatprd-repos.json
 chatprd_review_attempts: 0

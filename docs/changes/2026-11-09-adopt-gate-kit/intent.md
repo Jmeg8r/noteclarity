@@ -4,7 +4,7 @@ status: accepted
 track: T3
 author: james
 accepted_by: james (2026-11-09)
-linear: pending
+linear: APPS-85
 source: session 2026-11-09 (Tier 1 review of the coding-principles PRs)
 ---
 # Intent: adopt the forge AI review gate in noteclarity

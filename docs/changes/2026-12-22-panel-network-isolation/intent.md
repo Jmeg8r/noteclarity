@@ -4,7 +4,7 @@ status: accepted
 track: T2
 author: james
 accepted_by: claude
-linear: pending
+linear: APPS-86
 source: conversation
 build: done
 chatprd_review_status: not-run:repo not in chatprd-repos.json

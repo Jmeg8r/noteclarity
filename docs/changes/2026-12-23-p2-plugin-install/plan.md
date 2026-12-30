@@ -3,7 +3,7 @@ change: 2026-12-23-p2-plugin-install
 status: accepted
 track: T2
 intent: ./intent.md
-linear: pending
+linear: APPS-88
 ---
 # Plan: fix the two plugin P2 findings
 

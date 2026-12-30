@@ -3,7 +3,7 @@ change: 2026-12-23-save-as-and-moved-open
 status: accepted
 track: T1
 intent: ./intent.md
-linear: pending
+linear: APPS-89
 ---
 # Plan: fix P2-08 and P2-09
 
