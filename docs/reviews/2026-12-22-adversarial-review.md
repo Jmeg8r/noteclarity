@@ -273,11 +273,16 @@ its own questions is on screen.
 
 ## Added on 2026-12-30, reported by Codex on PR 33
 
-Older than PR 33 and outside it. Read by Codex, not reproduced.
+Older than PR 33 and outside it. Read by Codex; reproduced by the tests of PR 34, which
+fixes both.
 
-- **P2-21 Find and Replace can put carriage returns into the editor.** A literal replacement
+- **P2-21 (fixed by PR 34) Find and Replace can put carriage returns into the editor.** The
+  replacement is now converted before use, so the caret and the scope are counted on what
+  the buffer holds. As found: a literal replacement
   or a regex template is inserted as typed (`Search.swift`, replace and replace all).
-- **P2-22 Text inserted directly into the editor is not converted to LF.** Only the paste
+- **P2-22 (fixed by PR 34) Text inserted directly into the editor is not converted to LF.**
+  Every write of the editor's text now converts it (`EditorController.swift`). As found:
+  only the paste
   override converts it (`CodeTextView.swift`, `insertText`).
 
 Accepted as limits of PR 33, not fixed (James, 2026-12-30). Codex round 5 graded both P2.
@@ -297,11 +302,13 @@ reproduced in a running app.
   is a toast in the main window; a save chosen in the quit question after the last window
   closed has no window to show it. The file is written correctly (spec C10).
 
-Open, reported by Codex round 6 on PR 33, calculated in memory and not reproduced in a
-running app:
+Reported by Codex round 6 on PR 33, calculated in memory; reproduced by a test of PR 34,
+which fixes it:
 
-- **P2-25 A draft whose text holds a carriage return can reopen with a shifted bookmark or
-  cursor.** Draft restore normalizes the text again (`AppState.swift`, `restoreSession`)
+- **P2-25 (fixed by PR 34) A draft whose text holds a carriage return can reopen with a
+  shifted bookmark or cursor.** Restore now moves the saved positions to the same text in
+  the converted draft, and a new draft can no longer hold a carriage return. As found:
+  draft restore normalizes the text again (`AppState.swift`, `restoreSession`)
   and applies the saved positions unchanged. A CR can only be in the buffer through
   P2-21 or P2-22. Before PR 33 a CR directly before a combining mark survived that second
   pass, so the positions still fitted; now it becomes an LF (a bookmark below it lands

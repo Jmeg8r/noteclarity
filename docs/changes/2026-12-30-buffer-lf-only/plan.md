@@ -79,4 +79,9 @@ Each line is an eval row: P1 red check (E1), P2 the new class passes with all el
 list (E5), P6 the count of direct writers (E6), P7 Codex (E7).
 
 ## Deviations
-None yet.
+- None from the decisions. The open point of decision 1 is settled by the tests: text
+  given to `insertText` and to `readSelection(from:type:)` both passed the delegate
+  method, so `CodeTextView.swift` did not change. A real drag and a real Services call
+  were not driven; the pasteboard test stands in for both.
+- `README.md` did not change: its sentence that the buffer is LF internally is now true
+  for every write path in the table above.
