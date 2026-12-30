@@ -1,9 +1,9 @@
 ---
 change: 2026-12-30-buffer-lf-only
-status: draft
+status: accepted
 track: T1
 author: james
-accepted_by:
+accepted_by: james
 linear: APPS-101
 source: conversation
 build: not-started
