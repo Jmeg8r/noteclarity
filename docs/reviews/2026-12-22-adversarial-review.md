@@ -319,11 +319,11 @@ Open, reported by Codex round 7 on PR 34 and left by it (James, 2026-12-30: "Wai
 merge"). Codex checked the byte sequences in memory; neither was reproduced in a running
 app. Neither loses text.
 
-- **P2-26 A save can take a file one byte past the 50 MB open limit.** The save converts a
+- **P2-26 (APPS-102) A save can take a file one byte past the 50 MB open limit.** The save converts a
   lone CR in a CRLF document to CRLF, one byte more. A file that was at the limit is then
   refused on open, reload and session restore (`TextFileReader.swift`, `sizeLimit`;
   `LineEnding.textForSave` does not look at the limit). The file itself is intact.
-- **P2-27 The mark-gained message can give a reason that no longer holds.** For a BOM-less
+- **P2-27 (APPS-103) The mark-gained message can give a reason that no longer holds.** For a BOM-less
   UTF-16 document, `write` asks `textForSave` again under the marked encoder, which can
   then choose the converted text; the message still says the text would not be read back
   without a mark (`AppState.swift`, `write`). The saved file is correct.
