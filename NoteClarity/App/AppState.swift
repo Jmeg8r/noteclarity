@@ -411,11 +411,15 @@ final class AppState: ObservableObject {
     }
 
     func requestClose(_ document: Document) {
+        requestClose(document, knownMissing: documentsKnownMissing())
+    }
+
+    private func requestClose(_ document: Document, knownMissing: Set<UUID>) {
         if document.isDirty {
             activate(document)
             switch askSaveBeforeClosing(document) {
             case .save:
-                guard save(document) else { return }
+                guard save(document, recreatesMissing: knownMissing.contains(document.id)) else { return }
             case .dontSave:
                 document.isDirty = false
             case .cancel:
@@ -430,9 +434,16 @@ final class AppState: ObservableObject {
     }
 
     func closeOthers(keeping document: Document) {
+        let knownMissing = documentsKnownMissing()
         for d in documents where d.id != document.id {
-            requestClose(d)
+            requestClose(d, knownMissing: knownMissing)
         }
+    }
+
+    /// The tabs already marked as having no file. Taken before the first question of a
+    /// close or quit: a mark set while a question is open is behind it, unseen.
+    private func documentsKnownMissing() -> Set<UUID> {
+        Set(documents.filter { $0.fileState == .missing }.map(\.id))
     }
 
     private func forceClose(_ document: Document) {
@@ -450,15 +461,25 @@ final class AppState: ObservableObject {
     // MARK: Saving
 
     @discardableResult
-    func save(_ document: Document) -> Bool {
+    func save(_ document: Document) -> Bool { save(document, recreatesMissing: true) }
+
+    /// `recreatesMissing` is false after a close or quit question about a file the user was
+    /// not told is gone. It was probably moved or renamed, so its old name is not written
+    /// again: the tab stays open, marked, and the next save does recreate it.
+    private func save(_ document: Document, recreatesMissing: Bool) -> Bool {
         guard let url = document.url else { return saveAs(document) }
         // Where the file is, and whether it is there, are fixed now: a question
         // about an outside change can stay open for as long as the user likes.
         let destination: Destination
         do {
             let file = try document.file ?? FileSaver.target(of: url)
-            let folder = try FileSaver.folder(of: file)
             let wasThere = try FileStamp.of(file) != nil
+            guard wasThere || recreatesMissing else {
+                if document.fileState != .missing { handleExternalChange(document, .missing) }
+                showToast("“\(document.displayName)” is no longer at \(file.path), so nothing was saved. Save again to recreate it there, or use Save As.")
+                return false
+            }
+            let folder = try FileSaver.folder(of: file)
             guard settleOutsideChange(document) else { return false }
             if let adopted = document.file, adopted != file {
                 // The user was just asked about that other file by name and kept this text for it.
@@ -1372,11 +1393,12 @@ final class AppState: ObservableObject {
     func handleTermination() -> NSApplication.TerminateReply {
         // Applied only once nothing can cancel the quit any more.
         var discarded: [Document] = []
+        let knownMissing = documentsKnownMissing()
         for d in documents where d.isDirty {
             activate(d)
             switch askSaveBeforeClosing(d) {
             case .save:
-                guard save(d) else { return .terminateCancel }
+                guard save(d, recreatesMissing: knownMissing.contains(d.id)) else { return .terminateCancel }
             case .dontSave:
                 discarded.append(d)
             case .cancel:
