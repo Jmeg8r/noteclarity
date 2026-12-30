@@ -278,10 +278,12 @@ fixes both.
 
 - **P2-21 (fixed by PR 34) Find and Replace can put carriage returns into the editor.** The
   replacement is now converted before use, so the caret and the scope are counted on what
-  the buffer holds. As found: a literal replacement
-  or a regex template is inserted as typed (`Search.swift`, replace and replace all).
+  the buffer holds. As found: a literal replacement is inserted as typed, and a regex
+  template as expanded (`Search.swift`, replace and replace all).
 - **P2-22 (fixed by PR 34) Text inserted directly into the editor is not converted to LF.**
-  Every write of the editor's text now converts it (`EditorController.swift`). As found:
+  The app's own writes convert it in `EditorController.swift`, and what AppKit inserts is
+  converted in `CodeTextView.swift` (`insertText`, `setMarkedText`, `readSelection`); a real
+  drag, Services call and dictation were not driven. As found:
   only the paste
   override converts it (`CodeTextView.swift`, `insertText`).
 

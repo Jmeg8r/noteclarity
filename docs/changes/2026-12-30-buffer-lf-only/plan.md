@@ -11,44 +11,52 @@ Input: `intent.md` in this folder. Base: `main` at `e64f8c1`, where 227 tests ra
 same code (PR 33, head `2da63aa`; the commit after it changed documents only).
 
 ## Decisions, most likely to change first
-1. **Where the conversion lives.** In the functions every write passes, not at each caller:
-   - `EditorController.init`, `setTextProgrammatic` and `replaceRangeUndoable` convert
-     their own argument. These are the only three places in `NoteClarity/` that write the
-     text view's text directly (a search for `textStorage?.replaceCharacters` and
-     `.string = ` finds 3; eval E6 keeps that count).
-   - Changes that AppKit makes itself (typing, an input method, dictation, a drop, a
-     system service) pass `textView(_:shouldChangeTextIn:replacementString:)`. The
-     controller's delegate refuses a replacement that holds a CR and makes the same change
-     with the converted text.
-   I have not confirmed that AppKit calls that delegate method for a drop or a service.
-   The tests decide. If one of those paths does not pass it, that path gets its own
-   override in `CodeTextView`, and this plan records it under Deviations.
+1. **Where the conversion lives.** Before the text reaches AppKit's own change, not at each
+   caller and not after the fact:
+   - The app's own writes: `EditorController.init`, `setTextProgrammatic` and the private
+     `replace` (which `replaceRangeUndoable` forwards to) convert their argument. These are
+     the only three places in `NoteClarity/` that write the text view's text directly (a
+     search for `textStorage?.replaceCharacters` and `.string = ` finds 3; eval E6 keeps
+     that count).
+   - What AppKit inserts itself enters through three methods of `CodeTextView`, and each
+     converts first and then calls `super`: `insertText` (typing, a committed input
+     method), `setMarkedText` (an input method's text in progress, whose relative
+     selection moves with the conversion) and `readSelection(from:type:)` (paste, and by
+     AppKit's documentation a drop and a system service).
+   The first version of this plan converted in the delegate's `shouldChangeTextIn` by
+   refusing the change and making it again. Codex round 1 showed that is unsafe: AppKit
+   goes on with the ranges it had. See Deviations.
 2. **Find and Replace counts from the buffer.** `replacementText(for:)` returns converted
    text, so the caret after Replace and the in-selection scope after Replace All are
    measured on what the buffer holds.
 3. **Old drafts (James, 2026-12-30: "Move the positions").** `restoreSession` converts a
    draft's text as now. When the text changed, each saved bookmark line and the cursor
-   offset are moved to the same place in the converted text by one function on
+   offset are moved to the same place in the converted text by two functions on
    `LineEnding`, computed from the draft's own text with today's line counting. A draft
    without a CR is not touched.
 4. **Not done.** Positions saved by builds before PR 33 for clean files stay as recorded in
    P2-23: that needs the old line counting, which this does not bring back.
 
 ## The write paths, from a search of the code (9)
-| # | Path | Where | Covered by |
+| # | Path | Where | What a test drives |
 |---|---|---|---|
-| 1 | Initial text of an editor | `EditorController.init` | `testProgrammaticTextHoldsNoCarriageReturn` |
-| 2 | Reload and restore | `setTextProgrammatic` | same test |
-| 3 | Undoable replacement (plugins, Find and Replace, replace all) | `replaceRangeUndoable` | `testAnUndoableReplacementHoldsNoCarriageReturn`, the two Replace tests |
-| 4 | Typing, input method, dictation | `CodeTextView.insertText` | `testTextInsertedIntoTheEditorHoldsNoCarriageReturn` |
-| 5 | Paste | `CodeTextView.paste` (already converts) | `testTextReadFromAPasteboardHoldsNoCarriageReturn` |
-| 6 | Drop and system services | AppKit, `readSelection(from:type:)` | same test, with its own pasteboard |
+| 1 | Initial text of an editor | `EditorController.init` | `testProgrammaticTextHoldsNoCarriageReturn`, the initializer itself |
+| 2 | Reload | `setTextProgrammatic` | same test, the function itself |
+| 3 | Undoable replacement (plugins, Find and Replace, replace all) | `replace`, through `replaceRangeUndoable` | `testAnUndoableReplacementHoldsNoCarriageReturn`, the two Replace tests |
+| 4 | Typing and a committed input method | `CodeTextView.insertText` | `testTextInsertedIntoTheEditorHoldsNoCarriageReturn`, the method itself |
+| 5 | An input method's text in progress | `CodeTextView.setMarkedText` | same test, the method itself, then the commit |
+| 6 | Paste, drop, system services | `CodeTextView.readSelection(from:type:)` | `testTextReadFromAPasteboardHoldsNoCarriageReturn`, the method itself with one and with two selections. `paste`, a real drag and a real Services call are not driven |
 | 7 | Tab as spaces | `CodeTextView.insertTab` | inserts spaces only; no test |
 | 8 | Autocomplete | AppKit, words taken from the buffer | no CR to insert once 1 to 6 hold; no test |
-| 9 | Undo and redo | AppKit, replays earlier buffer text | `testUndoAfterAConvertedInsertRestoresTheTextBefore` |
+| 9 | Undo and redo | AppKit, replays earlier buffer text | `testUndoAfterAConvertedInsertRestoresTheTextBefore`: undo after a converted replacement, undo and redo of an LF one. Redo of text that arrived through rows 4 to 6 is not driven |
+
+Dictation was not driven; it is expected to arrive through rows 4 and 5. `NSText`'s inherited
+`replaceCharacters(in:with:)` on the view would bypass all of this; nothing in the app
+calls it.
 
 Rows 7 and 8 have no test and say why. The count of 9 is of rows in this table; the search
 behind it is the one for direct writers (3) plus the overrides in `CodeTextView.swift`.
+Each test drives one method, as the last column says; none is an end-to-end run of the app.
 
 ## Files that change
 - `NoteClarityTests/BufferLFTests.swift` (new): eleven tests, seven red on `e64f8c1` and
@@ -59,7 +67,8 @@ behind it is the one for direct writers (3) plus the overrides in `CodeTextView.
 - `NoteClarity/Editor/EditorController.swift`: decisions 1.
 - `NoteClarity/Search/Search.swift`: decision 2.
 - `NoteClarity/Models/TextModel.swift` and `NoteClarity/App/AppState.swift`: decision 3.
-- `NoteClarity/Editor/CodeTextView.swift`: only if a path needs its own override.
+- `NoteClarity/Editor/CodeTextView.swift`: the three entry points of decision 1, and `paste`
+  reads through `readSelection` so it keeps AppKit's handling of several selections.
 - `docs/reviews/2026-12-22-adversarial-review.md`: P2-21, P2-22 and P2-25 marked fixed.
 - `README.md`: only if a sentence there becomes false.
 
@@ -79,9 +88,16 @@ Each line is an eval row: P1 red check (E1), P2 the new class passes with all el
 list (E5), P6 the count of direct writers (E6), P7 Codex (E7).
 
 ## Deviations
-- None from the decisions. The open point of decision 1 is settled by the tests: text
-  given to `insertText` and to `readSelection(from:type:)` both passed the delegate
-  method, so `CodeTextView.swift` did not change. A real drag and a real Services call
-  were not driven; the pasteboard test stands in for both.
+- **The delegate approach is gone (Codex round 1 on PR 34, one P1 and one P2).** Refusing
+  AppKit's change in `shouldChangeTextIn` and making it again converted deleted text beside
+  a second selection, could raise a range exception, and committed an input method's text
+  twice. The conversion moved to the three `CodeTextView` entry points, before AppKit
+  starts. The first version's statement that the tests had settled this was wrong: its
+  pasteboard test used one selection only.
+- A bookmark saved on a line the draft does not have is dropped when positions are moved
+  (round 1, P2): it pointed at nothing, and moving it could overflow.
+- The tests gained cases inside the eleven accepted tests (two selections, an input
+  method, a regex Replace All in a scope, redo, out-of-range bookmarks); no test was added
+  or renamed, so no evals row changed.
 - `README.md` did not change: its sentence that the buffer is LF internally is now true
   for every write path in the table above.
