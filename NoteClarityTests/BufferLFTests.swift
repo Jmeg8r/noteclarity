@@ -164,16 +164,25 @@ final class BufferLFTests: XCTestCase {
 
     func testReplaceAllLeavesNoCarriageReturnAndKeepsItsScope() throws {
         let controller = try editor("replace-all.txt", "a-b-c-d\nrest-here")
-        find("-", replace: "\r\n", scope: NSRange(location: 0, length: 7))
+        find("-", replace: "N\r\n", scope: NSRange(location: 0, length: 7))
         app.replaceAll()
-        try need(arrived("abcdresthere", in: controller), "Replace All lost text")
-        expect(units(controller.text), units("a\nb\nc\nd\nrest-here"), "Replace All holds CRLF as LF, inside the scope only")
-        expect(app.findState.scopeRange, NSRange(location: 0, length: 7), "the scope covers exactly the replaced text")
+        try need(arrived("aNbNcNdresthere", in: controller), "Replace All did not put the replacement in the buffer")
+        expect(units(controller.text), units("aN\nbN\ncN\nd\nrest-here"), "Replace All holds CRLF as LF, inside the scope only")
+        expect(app.findState.scopeRange, NSRange(location: 0, length: 10), "the scope covers exactly the replaced text")
 
         controller.replaceAllUndoable("a-b")
-        find("-", replace: "\r")
+        find("-", replace: "M\r")
         app.replaceAll()
-        expect(units(controller.text), units("a\nb"), "Replace All holds a lone CR as LF")
+        try need(arrived("aMb", in: controller), "Replace All did not put the replacement in the buffer")
+        expect(units(controller.text), units("aM\nb"), "Replace All holds a lone CR as LF")
+
+        // A regex template in a scope that does not start at 0 and changes length.
+        controller.replaceAllUndoable("xx a-b-c yy\n")
+        find("(-)", replace: "$1Z\r\n\r", regex: true, scope: NSRange(location: 3, length: 5))
+        app.replaceAll()
+        try need(arrived("xxaZbZcyy", in: controller), "Replace All did not expand the template into the buffer")
+        expect(units(controller.text), units("xx a-Z\n\nb-Z\n\nc yy\n"), "a template holds CRLF and CR as LF, and text outside the scope is untouched")
+        expect(app.findState.scopeRange, NSRange(location: 3, length: 11), "the scope covers exactly the expanded text")
     }
 
     // MARK: - P2-22: text inserted directly
@@ -183,6 +192,19 @@ final class BufferLFTests: XCTestCase {
         controller.textView.insertText(Self.dirty, replacementRange: NSRange(location: 0, length: 0))
         try need(arrived("pqrst0", in: controller), "insertText did not insert the text")
         expect(units(controller.text), units(Self.clean + "0"), "text inserted into the editor holds CRLF and CR as LF")
+
+        // An input method: text in progress, with the caret after its line ending, then the commit.
+        controller.replaceAllUndoable("abcDEFghi")
+        let view = controller.textView
+        view.setSelectedRange(NSRange(location: 3, length: 3))
+        view.setMarkedText("A\r\nB", selectedRange: NSRange(location: 3, length: 0),
+                           replacementRange: NSRange(location: NSNotFound, length: 0))
+        try need(view.hasMarkedText(), "the text in progress was committed at once")
+        try need(arrived("abcABghi", in: controller), "the text in progress did not replace the selection")
+        expect(view.selectedRange(), NSRange(location: 5, length: 0), "the caret in the text in progress is after its line ending")
+        view.insertText("A\r\nB", replacementRange: NSRange(location: NSNotFound, length: 0))
+        try need(arrived("abcABghi", in: controller), "the commit did not leave the text once")
+        expect(units(controller.text), units("abcA\nBghi"), "an input method's text holds CRLF as LF, once")
     }
 
     func testTextReadFromAPasteboardHoldsNoCarriageReturn() throws {
@@ -195,6 +217,20 @@ final class BufferLFTests: XCTestCase {
         try need(controller.textView.readSelection(from: pasteboard, type: .string), "the editor refused the pasteboard")
         try need(arrived("pqrst0", in: controller), "the pasteboard's text did not reach the buffer")
         expect(units(controller.text), units(Self.clean + "0"), "text read from a pasteboard holds CRLF and CR as LF")
+
+        // Two selections: AppKit puts the text in the first and empties the second. Text
+        // between them is not selected and must stay, whether the text grows or shrinks.
+        for (text, letters, result) in [("A\r\nB\r\nC\r\nD", "ABCDDEF", "A\nB\nC\nD DEF "), ("Q\r\n", "QDEF", "Q\n DEF ")] {
+            controller.replaceAllUndoable("abc DEF abc")
+            controller.textView.selectedRanges = [NSRange(location: 0, length: 3), NSRange(location: 8, length: 3)]
+                .map { NSValue(range: $0) }
+            try need(controller.textView.selectedRanges.count == 2, "the editor did not take two selections")
+            pasteboard.clearContents()
+            try need(pasteboard.setString(text, forType: .string), "could not fill the test's pasteboard")
+            try need(controller.textView.readSelection(from: pasteboard, type: .string), "the editor refused the pasteboard")
+            try need(arrived(letters, in: controller), "text beside the selections was lost, or the pasteboard's text did not arrive")
+            expect(units(controller.text), units(result), "text read over two selections holds CRLF as LF")
+        }
     }
 
     // MARK: - The functions that write the buffer directly
@@ -230,14 +266,15 @@ final class BufferLFTests: XCTestCase {
         // both it and the cursor are on "func f()".
         let draft = "a\r\n\u{0301}b\rc\nfunc f()"
         try need(lineStarts(draft) == [0, 3, 8], "the fixture's line table is not the one the test describes")
-        let restored = try restoreDraft(of: controller, draft: draft, bookmarks: [2], cursor: 8)
+        // Lines 99 and -1 are not in the draft: a bookmark there points at nothing.
+        let restored = try restoreDraft(of: controller, draft: draft, bookmarks: [2, 99, -1], cursor: 8)
         let text = restored.currentText
         try need(units(text) == units("a\n\u{0301}b\nc\nfunc f()"), "the draft was not restored as LF text")
         let starts = lineStarts(text)
         let lines = restored.lineMarkers.bookmarks.sorted().map { line in
-            line < starts.count ? self.text(restored, from: starts[line], length: 8) : "<line \(line) is outside the text>"
+            starts.indices.contains(line) ? self.text(restored, from: starts[line], length: 8) : "<line \(line) is outside the text>"
         }
-        expect(lines, ["func f()"], "the bookmark is on the line it was saved on")
+        expect(lines, ["func f()"], "the bookmark is on the line it was saved on, and one on no line is gone")
         expect(self.text(restored, from: restored.pendingCursor, length: 8), "func f()", "the cursor is on the text it was saved on")
     }
 
@@ -263,6 +300,12 @@ final class BufferLFTests: XCTestCase {
         try need(arrived("uvbase", in: controller), "the replacement to undo did not happen")
         undo.undo()
         expect(units(controller.text), units("base"), "undo restores the text before the insert")
+
+        controller.replaceRangeUndoable(NSRange(location: 0, length: 0), with: "w\nx")
+        undo.undo()
+        expect(units(controller.text), units("base"), "undo restores the text before an LF insert")
+        undo.redo()
+        expect(units(controller.text), units("w\nxbase"), "redo puts the LF insert back")
     }
 
     func testOverwriteModeStillReplacesOneCharacter() throws {

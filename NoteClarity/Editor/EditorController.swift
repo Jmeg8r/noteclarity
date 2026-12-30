@@ -132,8 +132,8 @@ final class EditorController: NSObject {
         replace(range, with: s, exactly: true)
     }
 
-    /// Every write of the text view's text is in this file and converts its text, so the
-    /// buffer holds no carriage return whatever the caller passed.
+    /// The app's own writes of the text view's text are the three in this file, and each
+    /// converts its text. What AppKit inserts itself is converted in `CodeTextView`.
     private func replace(_ range: NSRange, with text: String, exactly: Bool) {
         let s = LineEnding.normalizeToLF(text)
         // Not NSIntersectionRange: it turns an empty range at the end into {0, 0}.
@@ -416,18 +416,6 @@ extension EditorController: NSTextViewDelegate, NSTextStorageDelegate {
         guard charRange.length > 0, NSMaxRange(charRange) <= ns.length else { return [] }
         index?.pointee = -1   // no pre-selected item; typing continues naturally
         return WordCompletion.matches(for: ns.substring(with: charRange), in: wordCache)
-    }
-
-    /// AppKit asks here before a change of its own (typing, an input method, a drop, a
-    /// system service). Text that holds a carriage return is refused and put in converted.
-    func textView(_ textView: NSTextView, shouldChangeTextIn range: NSRange,
-                  replacementString: String?) -> Bool {
-        guard let text = replacementString,
-              (text as NSString).range(of: "\r", options: .literal).location != NSNotFound else { return true }
-        replace(range, with: text, exactly: false)
-        let end = min(range.location, utf16Length) + (LineEnding.normalizeToLF(text) as NSString).length
-        textView.setSelectedRange(NSRange(location: min(end, utf16Length), length: 0))
-        return false
     }
 
     func textViewDidChangeSelection(_ notification: Notification) {

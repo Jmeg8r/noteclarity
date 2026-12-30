@@ -1314,11 +1314,13 @@ final class AppState: ObservableObject {
                 document.pendingCursor = entry.cursor
                 document.lineMarkers.bookmarks = Set(entry.bookmarks ?? [])
                 // A draft from an earlier build can hold a carriage return. Its text was
-                // converted above, so its positions move to the same text.
+                // converted above, so its positions move to the same text. A bookmark on a
+                // line the draft does not have points at nothing and is dropped.
                 if let draft = draftText, draft.utf16.contains(0x0D) {
                     document.pendingCursor = LineEnding.offsetAfterNormalizing(entry.cursor, in: draft)
-                    document.lineMarkers.bookmarks = Set((entry.bookmarks ?? []).map {
-                        LineEnding.lineAfterNormalizing($0, in: draft)
+                    let numbers = LineEnding.lineNumbersAfterNormalizing(draft)
+                    document.lineMarkers.bookmarks = Set((entry.bookmarks ?? []).compactMap {
+                        numbers.indices.contains($0) ? numbers[$0] : nil
                     })
                 }
                 guard makeRoom(for: document) else { continue }

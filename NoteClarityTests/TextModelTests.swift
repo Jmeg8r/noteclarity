@@ -234,8 +234,12 @@ final class TextModelTests: XCTestCase {
         XCTAssertEqual([0, 1, 2, 3, 5, 6, 8, 9, 99].map { LineEnding.offsetAfterNormalizing($0, in: text) },
                        [0, 1, 1, 2, 4, 5, 7, 8, 8])
         XCTAssertEqual(LineEnding.offsetAfterNormalizing(-4, in: text), 0)
-        XCTAssertEqual([0, 1, 2, 3, 7].map { LineEnding.lineAfterNormalizing($0, in: text) }, [0, 1, 3, 4, 8])
-        XCTAssertEqual(LineEnding.lineAfterNormalizing(2, in: "x\ny\nz"), 2)
+        XCTAssertEqual(LineEnding.offsetAfterNormalizing(Int.max, in: text), 8)
+        XCTAssertEqual(LineEnding.lineNumbersAfterNormalizing(text), [0, 1, 3])
+        XCTAssertEqual(LineEnding.lineNumbersAfterNormalizing("x\ny\nz"), [0, 1, 2])
+        XCTAssertEqual(LineEnding.lineNumbersAfterNormalizing("x\ry"), [0], "a lone CR adds no line counted on LF")
+        XCTAssertEqual(LineEnding.lineNumbersAfterNormalizing("\r\r\nq\r"), [0, 2])
+        XCTAssertEqual(LineEnding.lineNumbersAfterNormalizing(""), [0])
         XCTAssertEqual(LineEnding.offsetAfterNormalizing(3, in: "x\ny\nz"), 3)
     }
 }

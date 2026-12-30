@@ -279,22 +279,22 @@ enum LineEnding: String, Codable, CaseIterable, Identifiable {
         return end - removed
     }
 
-    /// The number a line of `text`, counted on LF alone, has once `normalizeToLF` has run
-    /// over it: every lone CR above it has become a line ending too. A line past the end
-    /// moves by as much as the last one.
-    static func lineAfterNormalizing(_ line: Int, in text: String) -> Int {
+    /// For each line of `text`, counted on LF alone, the number that line has once
+    /// `normalizeToLF` has run over it: every lone CR above it has become a line ending
+    /// too. One entry per line `text` has, so a line number outside it has no entry.
+    static func lineNumbersAfterNormalizing(_ text: String) -> [Int] {
         let units = Array(text.utf16)
-        var before = 0, after = 0
+        var numbers = [0]
+        var line = 0
         for (index, unit) in units.enumerated() {
-            if before == line { break }
             if unit == 0x0A {
-                before += 1
-                after += 1
+                line += 1
+                numbers.append(line)
             } else if unit == 0x0D, !(index + 1 < units.count && units[index + 1] == 0x0A) {
-                after += 1
+                line += 1
             }
         }
-        return max(0, line + after - before)
+        return numbers
     }
 
     func serialize(_ lfText: String) -> String {
