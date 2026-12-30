@@ -76,26 +76,34 @@ not taken: every such path would have to carry it.
 reproduced. Both are older than this change and outside it. They are added to the findings
 list as open.
 
-**C10. The R9 message has nowhere to appear when the save happens while the app quits.**
+**C10. The R9 message has nowhere to appear when the save happens after the last window
+has closed.**
 *Source:* Codex round 5 on PR 33, from reading the window lifecycle; not reproduced in a
 running app. The message is drawn in the main window. Closing the last window quits the
 app, and choosing Save in the question that follows writes the file after that window has
-gone. *Resolution (James, 2026-12-30):* narrow the promise instead of adding a notice
+gone. A Quit chosen while a main window is still open is not this case. *Resolution (James, 2026-12-30):* narrow the promise instead of adding a notice
 that works without a window. R9 promises the message only while a main window is open.
 The bytes written are the same either way, and the status bar shows the marked encoding
 when the file is next open.
 
 **C11. Positions saved by an earlier build can point somewhere else after this change.**
-*Source:* Codex round 5 on PR 33, which ran the line-start code of `8432bf3` and of
-`1a3c922` on one fixture. It applies only to a file that has a line ending directly
-before a combining mark. The session stores a bookmark as a line number and the cursor as
-a UTF-16 offset. In an LF or CR file the old count missed that line ending, so a restored
-bookmark below it lands one line early for each such ending above it. In a CRLF file the
-old buffer kept that CRLF as two units, so a restored cursor after it lands one unit late
-for each such ending before it. The next session save stores the position where it
-landed. *Resolution (James, 2026-12-30):* a known limit, recorded here and in the
-findings list. No translation of old positions: it would have to keep the old
-miscounting code to translate from it.
+*Source:* Codex rounds 5 and 6 on PR 33, which ran the normalizing and line-start code of
+`8432bf3` and of this branch in memory; not reproduced in a running app. The session
+stores a bookmark as a line number and the cursor as a UTF-16 offset, and restores both as
+stored. The old code missed a line ending directly followed by a character the default
+comparison joins to it: a combining mark, and by Codex's tests also U+200C (zero-width
+non-joiner) and U+1F3FF (a skin-tone modifier); the list is not known to be complete. In a
+file with such line endings, measured cases are:
+- a clean LF or CR file: a bookmark below such an ending lands one line early;
+- a clean CRLF file: the old buffer kept that CRLF as two units, so a cursor after it
+  lands one unit late (the restore clamps it to the end of the text);
+- an unsaved draft of a CRLF file written by the old build: the draft holds two LFs for
+  that ending, both now counted, so a bookmark below it lands one line early and the
+  cursor is right.
+The shift adds up, one for each such ending before the position, and the next session
+save stores the position where it landed. *Resolution (James, 2026-12-30):* a known
+limit, recorded here and in the findings list (P2-23). No translation of old positions:
+it would have to keep the old miscounting code to translate from it.
 
 ## Requirements
 - **R1.** After a plugin calls `setText`, `replaceSelection` or `insertAt` with text that
@@ -239,8 +247,8 @@ ignore it (C2). Nothing is logged that was not logged before.
 - **A8 (R5).** A screenshot of the status bar menu with a BOM-less UTF-16 LE file open
   shows the four names in R5 and the tick on "UTF-16 LE (no BOM)".
 - **A13 (R9).** The README says a file without a mark gains one when it could not
-  otherwise be recognised, with a message when a window is open and none for a save made
-  while the app quits; read in review.
+  otherwise be recognised, with a message when a main window is open and none for a save
+  made after the last window has closed; read in review.
 
 ## Open questions
 None. The intent's two open questions are answered by C2 and C3 (James, 2026-12-30).
