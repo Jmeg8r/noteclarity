@@ -1,7 +1,7 @@
 ---
 change: 2026-12-30-buffer-lf-only
-status: draft
-accepted_by:
+status: accepted
+accepted_by: james       # 2026-12-30, in conversation ("Accept evals"), after the second reopen
 risk: medium
 note: first accepted by James 2026-12-30 ("Accept evals"); reopened and accepted again the same day for the save guard; reopened a second time after Codex round 4 on PR 34 and James's decision to strip the change back to the save guard and the draft fix (every command row changes); rows map to the plan's Proof lines P1 to P7; E1 is pinned to e64f8c1, where 227 tests ran on the same code (PR 33 head 2da63aa)
 ---
