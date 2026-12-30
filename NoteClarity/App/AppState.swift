@@ -626,16 +626,22 @@ final class AppState: ObservableObject {
         }
         // Text can reach the buffer with a CRLF or a lone CR in it (a replacement, typed
         // input, AppKit's own entry points). The whole text is converted once, here, so the
-        // file holds only the document's line ending; `textForSave` has the one exception.
-        let serialized = document.lineEnding.textForSave(document.currentText, encoding: document.encoding)
+        // file holds only the document's line ending, unless `textForSave` finds that the
+        // converted file would not read back as the same text. It is asked again for each
+        // encoder this save turns to, since the answer depends on the bytes.
+        let buffer = document.currentText
+        let ending = document.lineEnding
+        var serialized = ending.textForSave(buffer) { document.encoding.encodeExact($0) }
         var encoded = document.encoding.encodeExact(serialized)
         // Without a mark nothing in the file says it is UTF-16, so the next read
         // has to recognise it. When it would not, the mark goes back on.
         var gainsMark: FileEncoding?
         let chosen = document.encoding
         if let bytes = encoded, !chosen.isRecognised(in: bytes) {
-            gainsMark = chosen.marked
-            encoded = gainsMark?.encodeExact(serialized)
+            let marked = chosen.marked
+            gainsMark = marked
+            serialized = ending.textForSave(buffer) { marked.encodeExact($0) }
+            encoded = marked.encodeExact(serialized)
         }
         if encoded == nil {
             // Exact encoding impossible (e.g. emoji into Latin-1). Never
@@ -644,10 +650,13 @@ final class AppState: ObservableObject {
             switch promptUnencodableSave(for: document) {
             case .convertToUTF8:
                 document.encoding = .utf8
+                serialized = ending.textForSave(buffer) { FileEncoding.utf8.encodeExact($0) }
                 encoded = FileEncoding.utf8.encodeExact(serialized)
                 showToast("Converted to UTF-8.")
             case .saveLossy:
-                encoded = document.encoding.encodeLossy(serialized)
+                let lossy = document.encoding
+                serialized = ending.textForSave(buffer) { lossy.encodeLossy($0) }
+                encoded = lossy.encodeLossy(serialized)
                 showToast("Saved with unrepresentable characters replaced.")
             case .cancel:
                 return false

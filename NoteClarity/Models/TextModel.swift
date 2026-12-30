@@ -300,16 +300,23 @@ enum LineEnding: String, Codable, CaseIterable, Identifiable {
     /// The text a save writes for `buffer`: every CRLF and every lone CR in it as this line
     /// ending, by one conversion of the whole text.
     ///
-    /// One exception. Converting changes the number of bytes, and the UTF-16 detection
-    /// counts NUL bytes by position, so for a text that holds a NUL the converted bytes can
-    /// be detected as another encoding than the unconverted ones. Then the buffer is
-    /// serialized as it is, which is what a save wrote before this function existed.
-    func textForSave(_ buffer: String, encoding: FileEncoding) -> String {
+    /// The converted text is used only when reading the file back gives the same text as
+    /// reading back what a save wrote before this function existed. Converting changes the
+    /// number of bytes, and the encoding detection counts zero bytes by position, so the
+    /// same text one byte shorter can be read as another encoding or as other characters.
+    /// Both candidates are therefore encoded with `encode`, the encoder this save will use,
+    /// and decoded as a read would. When the detected encodings or the texts differ, the
+    /// buffer is serialized as it is. When `encode` cannot encode a candidate there is
+    /// nothing to compare, and the caller asks again once an encoder is chosen.
+    func textForSave(_ buffer: String, encode: (String) -> Data?) -> String {
         let converted = serialize(LineEnding.normalizeToLF(buffer))
         guard buffer.utf16.contains(0x0D) else { return converted }
         let asItIs = serialize(buffer)
-        guard let new = encoding.encodeExact(converted), let old = encoding.encodeExact(asItIs) else { return converted }
-        return FileEncoding.decode(new).encoding == FileEncoding.decode(old).encoding ? converted : asItIs
+        guard let new = encode(converted), let old = encode(asItIs) else { return converted }
+        let readNew = FileEncoding.decode(new), readOld = FileEncoding.decode(old)
+        let sameText = LineEnding.normalizeToLF(readNew.text).utf16
+            .elementsEqual(LineEnding.normalizeToLF(readOld.text).utf16)
+        return readNew.encoding == readOld.encoding && sameText ? converted : asItIs
     }
 
     func serialize(_ lfText: String) -> String {

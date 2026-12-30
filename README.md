@@ -69,7 +69,7 @@ more before doing this.
 | Highlighting | Rule/regex tokenizers for Plain Text, JSON, Markdown, JavaScript, TypeScript, Python, Swift, XML, HTML, Shell — auto-detected by extension/shebang, overridable per document |
 | Find & Replace | Regex (with `$1…$n` templates), match case, whole word, in-selection scope, next/prev, Find All (multi-select), Replace All with match count |
 | Encodings | UTF-8, UTF-8 BOM, UTF-16 LE/BE with or without a byte-order mark (a file keeps the form it was opened in; one whose bytes could not be recognised as the same encoding without a mark is saved with one, with a message in the window; a save made after the last window has closed shows none), ISO-8859-1 read fallback; convert from the status bar |
-| Line endings | LF / CRLF / CR detect, display, convert (text read from a file is LF in the buffer; the ending is applied on save, which first converts any CR or CRLF that reached the buffer another way, unless that would change the encoding the file is detected as). A file that mixes endings shows "Mixed" and asks before a save converts it |
+| Line endings | LF / CRLF / CR detect, display, convert (text read from a file is LF in the buffer; the ending is applied on save, which first converts any CR or CRLF that reached the buffer another way, unless the file would then not read back as the same text). A file that mixes endings shows "Mixed" and asks before a save converts it |
 | Saving | Follows symlinks to the real file and keeps the link, hard links, permissions and extended attributes such as Finder tags. Read-only files are refused, not replaced |
 | Session | Reopens previous tabs, unsaved (draft) buffers, cursor positions, bookmarks, and panel layout on launch; drafts are rewritten crash-safely (no destructive wipe). In a file where a line ending is directly followed by a combining mark or a similar joining character (a zero-width non-joiner, an emoji modifier), a bookmark or cursor position saved by an earlier build can be restored off, by one line or one character for each such line ending before it |
 | File watching | Clean documents auto-reload when their file changes on disk (setting, default on); dirty documents get a Reload / Keep Mine prompt; deleted files keep the buffer with a tab warning badge; File ▸ Reload from Disk |
@@ -145,7 +145,7 @@ Key decisions:
 - **The buffer is LF for text read from a file.** Endings are detected on open and
   re-applied on save, which makes EOL conversion a metadata flip. A carriage return that
   reaches the buffer afterwards (a replacement, typed or inserted text) stays there and is
-  converted at the save.
+  converted at the save, unless the file would then not read back as the same text.
 - **Plugins are isolated.** Each plugin gets its own `JSContext`; the `noteclarity`
   API is built from native blocks so the JS surface matches `Plugins/noteclarity.d.ts`
   exactly. Permission checks run on every call and throw into the plugin's context.

@@ -279,7 +279,8 @@ Older than PR 33 and outside it. Read by Codex; reproduced by the tests of PR 34
   the editor.** It still can: a literal replacement is inserted as typed, and a regex
   template as expanded (`Search.swift`, replace and replace all). What PR 34 changes is
   the file: a save converts the whole text, so only the document's line ending is written
-  (not for a text with a NUL whose bytes would then be detected as another encoding).
+  (only when the converted file would read back as the same text; otherwise the buffer
+  is written as it is, as before).
 - **P2-22 (answered at the save by PR 34) Text inserted directly into the editor is not
   converted to LF.** It still is not; only the paste override converts
   (`CodeTextView.swift`, `insertText`). The save converts the whole text, as for P2-21.

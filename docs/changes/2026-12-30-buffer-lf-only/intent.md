@@ -60,9 +60,13 @@ No save writes a carriage return that is not the document's own line ending, wha
 it in the buffer. The whole text is converted once, when the file is saved, and every
 line ending in the buffer is kept as one line ending in the file.
 
-One exception: when the text holds a NUL, converting can change which encoding the
-file's bytes are detected as on the next read. Such a text is saved as it is in the
-buffer, as before this change (Codex round 5 on PR 34).
+One exception, by a check made at each save (James, 2026-12-30: "Read-back check"): the
+converted text is written only when reading the file back would give the same text as
+reading back what a save wrote before this change. The app's encoding detection counts
+zero bytes by position, so the same text one byte shorter can be read as another encoding
+or as other characters. When the two would not read back alike, the text is saved as it
+is in the buffer, as before this change. Examples: a UTF-8 text with a NUL next to a
+CRLF, and a BOM-less UTF-16 file too short to be recognised once converted.
 
 A draft restores with its bookmarks and cursor on the text they were saved on, whether or
 not it holds a carriage return.

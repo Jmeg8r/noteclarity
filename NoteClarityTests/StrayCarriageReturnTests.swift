@@ -13,7 +13,8 @@ import XCTest
 final class StrayCarriageReturnTests: XCTestCase {
     private let app = AppState.shared
     private var folder: URL!
-    private var originalFind: (query: String, replacement: String, options: SearchOptions, scope: NSRange?)!
+    private var originalFind: (query: String, replacement: String, options: SearchOptions, scope: NSRange?,
+                               message: String, zeroLength: Int?)!
 
     private struct Prerequisite: Error, CustomStringConvertible { let description: String }
 
@@ -24,7 +25,8 @@ final class StrayCarriageReturnTests: XCTestCase {
             .appendingPathComponent("nc-straycr-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let find = app.findState
-        originalFind = (find.query, find.replacement, find.options, find.scopeRange)
+        originalFind = (find.query, find.replacement, find.options, find.scopeRange,
+                        find.message, find.lastZeroLengthMatchLocation)
     }
 
     override func tearDownWithError() throws {
@@ -38,6 +40,9 @@ final class StrayCarriageReturnTests: XCTestCase {
         find.replacement = originalFind.replacement
         find.options = originalFind.options
         find.scopeRange = originalFind.scope
+        // Last: setting the query and the options clears the match position.
+        find.message = originalFind.message
+        find.lastZeroLengthMatchLocation = originalFind.zeroLength
         try FileManager.default.removeItem(at: folder)
     }
 

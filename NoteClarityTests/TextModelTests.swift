@@ -243,23 +243,45 @@ final class TextModelTests: XCTestCase {
         XCTAssertEqual(LineEnding.offsetAfterNormalizing(3, in: "x\ny\nz"), 3)
     }
 
-    func testTextForSaveConvertsUnlessTheEncodingWouldBeDetectedDifferently() {
-        XCTAssertEqual(Array(LineEnding.lf.textForSave("a\r\nb\rc\r\r\nd", encoding: .utf8).utf16), Array("a\nb\nc\n\nd".utf16))
-        XCTAssertEqual(Array(LineEnding.crlf.textForSave("a\r\nb\rc\nd", encoding: .utf8).utf16), Array("a\r\nb\r\nc\r\nd".utf16))
-        XCTAssertEqual(Array(LineEnding.cr.textForSave("a\r\nb\rc\nd", encoding: .utf8).utf16), Array("a\rb\rc\rd".utf16))
-        XCTAssertEqual(Array(LineEnding.crlf.textForSave("a\nb", encoding: .utf8).utf16), Array("a\r\nb".utf16))
+    func testTextForSaveConvertsOnlyWhenTheFileReadsBackAsTheSameText() {
+        func saved(_ ending: LineEnding, _ buffer: String, _ encode: @escaping (String) -> Data?) -> [UInt16] {
+            Array(ending.textForSave(buffer, encode: encode).utf16)
+        }
+        let utf8: (String) -> Data? = { FileEncoding.utf8.encodeExact($0) }
+        XCTAssertEqual(saved(.lf, "a\r\nb\rc\r\r\nd", utf8), Array("a\nb\nc\n\nd".utf16))
+        XCTAssertEqual(saved(.crlf, "a\r\nb\rc\nd", utf8), Array("a\r\nb\r\nc\r\nd".utf16))
+        XCTAssertEqual(saved(.cr, "a\r\nb\rc\nd", utf8), Array("a\rb\rc\rd".utf16))
+        XCTAssertEqual(saved(.crlf, "a\nb", utf8), Array("a\r\nb".utf16))
+        XCTAssertEqual(saved(.lf, "a\r\n\u{4F60}\r", { FileEncoding.utf16le.encodeExact($0) }), Array("a\n\u{4F60}\n".utf16))
 
-        // With a NUL after it, the converted text's bytes are detected as UTF-16 and the
-        // unconverted ones as UTF-8, so the text is written as it is.
+        // Converted, the bytes are detected as UTF-16; as they are, as UTF-8.
         let nul = "A\r\nB\u{0000}"
         XCTAssertEqual(FileEncoding.decode(Data(nul.utf8)).encoding, .utf8)
         XCTAssertNotEqual(FileEncoding.decode(Data("A\nB\u{0000}".utf8)).encoding, .utf8)
-        XCTAssertEqual(Array(LineEnding.lf.textForSave(nul, encoding: .utf8).utf16), Array(nul.utf16))
+        XCTAssertEqual(saved(.lf, nul, utf8), Array(nul.utf16))
+        // The same with a character Latin-1 cannot hold, once UTF-8 is chosen for the save.
+        let euro = "\u{20AC}\r\nA\u{0000}"
+        XCTAssertNil(FileEncoding.latin1.encodeExact(euro))
+        XCTAssertEqual(saved(.lf, euro, { FileEncoding.latin1.encodeExact($0) }), Array("\u{20AC}\nA\u{0000}".utf16),
+                       "nothing to compare while the text cannot be encoded")
+        XCTAssertEqual(saved(.lf, euro, utf8), Array(euro.utf16))
+        XCTAssertEqual(saved(.lf, euro, { FileEncoding.latin1.encodeLossy($0) }), Array(euro.utf16))
+
+        // Both forms are detected as the same encoding, UTF-16, but read back as other text.
+        let spread = "A\u{0000}\r\u{0000}B\u{0000}\r\u{0000}C\u{0000}"
+        let asItIs = LineEnding.crlf.serialize(spread)
+        let converted = LineEnding.crlf.serialize(LineEnding.normalizeToLF(spread))
+        XCTAssertEqual(FileEncoding.decode(Data(asItIs.utf8)).encoding, FileEncoding.decode(Data(converted.utf8)).encoding)
+        XCTAssertEqual(saved(.crlf, spread, utf8), Array(asItIs.utf16))
+
+        // No NUL in the text: a BOM-less UTF-16 file too short to be recognised once converted.
+        XCTAssertEqual(saved(.lf, "\r\n", { FileEncoding.utf16leNoBOM.encodeExact($0) }), Array("\r\n".utf16))
+
         // A NUL alone is not the exception: in a longer text one NUL is too few for the
-        // UTF-16 detection either way, both forms are detected alike, and the text is converted.
+        // UTF-16 detection either way, and the text is converted.
         let alike = "Hello\r\nworld\u{0000}"
         XCTAssertEqual(FileEncoding.decode(Data(alike.utf8)).encoding, .utf8)
-        XCTAssertEqual(FileEncoding.decode(Data("Hello\nworld\u{0000}".utf8)).encoding, .utf8)
-        XCTAssertEqual(Array(LineEnding.lf.textForSave(alike, encoding: .utf8).utf16), Array("Hello\nworld\u{0000}".utf16))
+        XCTAssertEqual(saved(.lf, alike, utf8), Array("Hello\nworld\u{0000}".utf16))
     }
+
 }
