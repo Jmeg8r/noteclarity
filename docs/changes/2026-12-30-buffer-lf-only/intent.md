@@ -1,0 +1,105 @@
+---
+change: 2026-12-30-buffer-lf-only
+status: draft
+track: T1
+author: james
+accepted_by:
+linear: APPS-101
+source: conversation
+build: not-started
+chatprd:
+chatprd_pushed_at:
+chatprd_pushed_sha256:
+chatprd_review:
+chatprd_review_status:
+chatprd_review_attempts: 0
+risk: medium
+risk_reason: "A carriage return in the buffer is written into the file beside the document's own line ending, and a restored bookmark or cursor can point at the wrong place."
+touches:
+  - NoteClarity/Search/Search.swift
+  - NoteClarity/Editor/
+  - NoteClarity/App/AppState.swift
+  - NoteClarityTests/
+  - README.md
+  - docs/reviews/2026-12-22-adversarial-review.md
+  - docs/changes/2026-12-30-buffer-lf-only/
+---
+# Intent: the editor buffer holds no carriage return, whatever put the text there
+
+Source: three open findings in `docs/reviews/2026-12-22-adversarial-review.md`, left open
+by PR 33 (James, 2026-12-30: "Start that change").
+
+## Problem
+The editor buffer is meant to hold LF only; the document's line ending is applied on save.
+PR 33 closed the plugin writes. Three ways in remain:
+
+1. **P2-21** Find and Replace inserts the replacement as typed, and a regex template as
+   expanded (`Search.swift`, `replaceCurrent` and `replaceAll`). A replacement that holds a
+   CR, or a captured group that does, puts it in the buffer.
+2. **P2-22** Text inserted directly into the editor is not converted. Only `paste`
+   converts it (`CodeTextView.swift`, `insertText` and `paste`).
+3. **P2-25** A draft whose text holds a CR is normalized again when it is restored, and its
+   saved bookmark lines and cursor offset are applied unchanged (`AppState.swift`,
+   `restoreSession`). A CR turned into an LF adds a line; a CRLF turned into an LF removes a
+   unit. The positions then point somewhere else.
+
+All three were read in the code on `main` at `e64f8c1`. Codex calculated P2-25 in memory.
+None has been reproduced by a test or in a running app.
+
+What it costs: a later save writes the stray CR into the file beside the document's own
+line ending, and a restored draft can open with its bookmark or cursor in the wrong place.
+
+## Proposed outcome
+No path that puts text into the editor buffer leaves a carriage return in it: each CRLF and
+each lone CR becomes one LF, wherever the text came from. The caret and the Find scope
+after a replacement are counted from the text as the buffer holds it.
+
+A draft written by a build with this change restores with its bookmarks and cursor where
+they were saved.
+
+## Affected users and systems
+- Anyone who replaces text with Find and Replace, types or dictates into the editor, or
+  has text inserted by a system service.
+- `Search.swift`, `CodeTextView.swift`, `EditorController.swift`, and the draft save and
+  restore in `AppState.swift`.
+- The plugin API is not affected: its three writes already convert (PR 33).
+
+## Constraints
+- A file's own line ending and its mixed-endings question (PR 28) do not change.
+- Undo still restores the text as it was before each change.
+- Overwrite mode and the autocomplete popup behave as they do now.
+- The session file's format does not change; the build in `/Applications` must still read
+  a session this build writes (PR 33, spec C2).
+- Each new test is seen failing on `e64f8c1` first.
+
+## Out of scope
+- Positions saved by builds before PR 33 (findings P2-23, an accepted limit).
+- The message when a file gains a byte-order mark after the last window has closed
+  (P2-24, an accepted limit).
+- Showing or editing a carriage return as a visible character.
+- The other open findings: P2-10 to P2-20.
+
+## Success signals
+- A test replaces a match with text holding CRLF and lone CR, with Replace and with
+  Replace All, as literal text and as a regex template; afterwards the buffer holds no CR,
+  the caret is at the end of the inserted text as the buffer holds it, and an in-selection
+  scope covers exactly the replaced text. Fails on `e64f8c1`.
+- A test sends text holding CRLF and lone CR through the editor's direct-insert path;
+  afterwards the buffer holds no CR. Fails on `e64f8c1`.
+- A test saves a draft with a bookmark and a cursor set, restores the session, and finds
+  both on the same text as before. Its fixture is one that restores wrongly on `e64f8c1`.
+- A test checks every write path the plan lists, so a path added to the list without a
+  test fails review; the list itself is built by a search of the code and stated with its
+  count.
+- `bash Scripts/test.sh` ends with `** TEST SUCCEEDED **` and runs more tests than the 227
+  that ran on the code now on `main` (a tripwire on the count, not a proof).
+
+## Open questions
+- Which other paths write into the buffer without passing `insertText` or
+  `replaceRangeUndoable`: drag and drop, the autocomplete popup, dictation, undo and redo.
+  For the plan, by a search with its count.
+- Whether the conversion belongs in the few shared write functions or at each caller. For
+  the plan. One shared place covers paths nobody listed; each caller leaves the next new
+  one open.
+- What to do with a draft that already holds a CR when this build restores it: convert the
+  text and move its positions to match, or keep the limit and say so.
