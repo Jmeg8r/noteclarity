@@ -233,7 +233,8 @@ Saving (PR 28, `docs/changes/2026-12-23-p2-data-integrity`):
   the first question. As found: Choosing Save
   writes a new file at the old name; the renamed file keeps the old contents.
 - **P2-11 (fixed by PR 36) Restoring a session re-reads an unedited document by its name.** It
-  is now read from the file the tab had. As found: If the name is a link
+  is now read from the file the tab had, when the session recorded that file; older sessions
+  still reopen by name. As found: If the name is a link
   that was redirected, the tab silently becomes the other file (`AppState.swift`, session restore).
 - **P2-12 (answered in the spec by PR 36) A tag or access-list change made while a save question
   is open is not noticed.** A test shows the change is kept by the save, so nothing is lost; the
