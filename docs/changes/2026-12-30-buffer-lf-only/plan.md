@@ -5,7 +5,7 @@ track: T1
 intent: ./intent.md
 linear: APPS-101
 ---
-# Plan: the editor buffer holds no carriage return
+# Plan: no save writes a stray carriage return, and common input is converted to LF
 
 Input: `intent.md` in this folder. Base: `main` at `e64f8c1`, where 227 tests ran on the
 same code (PR 33, head `2da63aa`; the commit after it changed documents only).
@@ -18,8 +18,9 @@ same code (PR 33, head `2da63aa`; the commit after it changed documents only).
      the only three places in `NoteClarity/` that write the text view's text directly (a
      search for `textStorage?.replaceCharacters` and `.string = ` finds 3; eval E6 keeps
      that count).
-   - What AppKit inserts itself enters through three methods of `CodeTextView`, and each
-     converts first and then calls `super`: `insertText` (typing, a committed input
+   - What AppKit inserts through three methods of `CodeTextView` is converted there, first,
+     before `super` is called. AppKit has other entry points, which are not intercepted
+     (decision 5). The three: `insertText` (typing, a committed input
      method), `setMarkedText` (an input method's text in progress, whose relative
      selection moves with the conversion) and `readSelection(from:type:)` (paste, and by
      AppKit's documentation a drop and a system service).

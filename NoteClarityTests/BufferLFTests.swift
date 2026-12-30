@@ -1,8 +1,9 @@
 import XCTest
 @testable import NoteClarity
 
-/// The editor buffer holds no carriage return, whatever put the text there (P2-21, P2-22),
-/// and a draft that holds one restores with its positions on the same text (P2-25).
+/// The common ways into the editor buffer convert CRLF and CR to LF (P2-21, P2-22), a save
+/// writes only the document's line ending whatever the buffer holds, and a draft that
+/// holds a carriage return restores with its positions on the same text (P2-25).
 ///
 /// `check-red.sh` runs this file against the source before the fix, so it uses only API
 /// that source has. The two rules of `TextFidelityTests` hold here too:
@@ -126,6 +127,9 @@ final class BufferLFTests: XCTestCase {
             throw Prerequisite(description: "the draft tab was not restored")
         }
         try need(restored.isDirty, "the tab was restored from the file, not from its draft")
+        // The saved cursor is applied when the tab's editor is made, which is on activation.
+        app.activate(restored)
+        try need(restored.controller != nil, "the restored tab has no editor")
         return restored
     }
 
@@ -192,6 +196,7 @@ final class BufferLFTests: XCTestCase {
         find("a", replace: "c", scope: NSRange(location: 0, length: 4))
         app.replaceAll()
         try need(arrived("cbX", in: controller), "Replace All did not put the replacement in the buffer")
+        expect(app.findState.scopeRange, NSRange(location: 0, length: 3), "the scope covers exactly the converted text")
         find("X", replace: "Y", scope: app.findState.scopeRange)
         app.replaceAll()
         expect(units(controller.text), units("c\nbX"), "a second Replace All does not reach text outside the selection")
@@ -328,12 +333,13 @@ final class BufferLFTests: XCTestCase {
         let restored = try restoreDraft(of: controller, draft: draft, bookmarks: [2, 99, -1], cursor: 8)
         let text = restored.currentText
         try need(units(text) == units("a\n\u{0301}b\nc\nfunc f()"), "the draft was not restored as LF text")
-        let starts = lineStarts(text)
+        let editor = try XCTUnwrap(restored.controller)
+        let starts = editor.lineStarts
         let lines = restored.lineMarkers.bookmarks.sorted().map { line in
             starts.indices.contains(line) ? self.text(restored, from: starts[line], length: 8) : "<line \(line) is outside the text>"
         }
         expect(lines, ["func f()"], "the bookmark is on the line it was saved on, and one on no line is gone")
-        expect(self.text(restored, from: restored.pendingCursor, length: 8), "func f()", "the cursor is on the text it was saved on")
+        expect(self.text(restored, from: editor.caretOffset, length: 8), "func f()", "the editor's cursor is on the text it was saved on")
     }
 
     // MARK: - Controls: these pass before the fix too
@@ -385,6 +391,6 @@ final class BufferLFTests: XCTestCase {
         let restored = try restoreDraft(of: controller, draft: draft, bookmarks: [2], cursor: 4)
         try need(units(restored.currentText) == units(draft), "the draft was not restored as written")
         expect(restored.lineMarkers.bookmarks.sorted(), [2], "the bookmark keeps its line")
-        expect(restored.pendingCursor, 4, "the cursor keeps its offset")
+        expect(try XCTUnwrap(restored.controller).caretOffset, 4, "the editor's cursor keeps its offset")
     }
 }

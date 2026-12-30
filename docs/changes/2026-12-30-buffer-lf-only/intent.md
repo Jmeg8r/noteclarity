@@ -24,7 +24,7 @@ touches:
   - docs/reviews/2026-12-22-adversarial-review.md
   - docs/changes/2026-12-30-buffer-lf-only/
 ---
-# Intent: the editor buffer holds no carriage return, whatever put the text there
+# Intent: no save writes a stray carriage return, and common input is converted to LF
 
 Source: three open findings in `docs/reviews/2026-12-22-adversarial-review.md`, left open
 by PR 33 (James, 2026-12-30: "Start that change").

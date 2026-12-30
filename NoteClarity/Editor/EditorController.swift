@@ -133,7 +133,9 @@ final class EditorController: NSObject {
     }
 
     /// The app's own writes of the text view's text are the three in this file, and each
-    /// converts its text. What AppKit inserts itself is converted in `CodeTextView`.
+    /// converts its text. `CodeTextView` converts typed text, an input method's text and
+    /// plain text from a pasteboard. AppKit has other ways in, so the buffer can still hold
+    /// a carriage return; `AppState.write` converts the text again at the save.
     private func replace(_ range: NSRange, with text: String, exactly: Bool) {
         let s = LineEnding.normalizeToLF(text)
         // Not NSIntersectionRange: it turns an empty range at the end into {0, 0}.

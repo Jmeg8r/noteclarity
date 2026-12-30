@@ -97,7 +97,8 @@ final class CodeTextView: NSTextView {
     override func paste(_ sender: Any?) {
         // Keep the buffer LF-only even when the clipboard carries CRLF/CR text.
         if let s = NSPasteboard.general.string(forType: .string), Self.holdsCarriageReturn(s) {
-            _ = readSelection(from: .general, type: .string)
+            // No second try another way: that could insert the text unconverted, or twice.
+            if !readSelection(from: .general, type: .string) { NSSound.beep() }
             return
         }
         super.paste(sender)
