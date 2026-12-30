@@ -68,7 +68,7 @@ more before doing this.
 | Editor | TextKit 2, line-number gutter, current-line highlight, monospaced fonts, zoom (25–400 %), word wrap, spaces-or-tabs indentation, overwrite (OVR) mode via the Insert key or status bar |
 | Highlighting | Rule/regex tokenizers for Plain Text, JSON, Markdown, JavaScript, TypeScript, Python, Swift, XML, HTML, Shell — auto-detected by extension/shebang, overridable per document |
 | Find & Replace | Regex (with `$1…$n` templates), match case, whole word, in-selection scope, next/prev, Find All (multi-select), Replace All with match count |
-| Encodings | UTF-8, UTF-8 BOM, UTF-16 LE/BE with or without a byte-order mark (a file keeps the form it was opened in), ISO-8859-1 read fallback; convert from the status bar |
+| Encodings | UTF-8, UTF-8 BOM, UTF-16 LE/BE with or without a byte-order mark (a file keeps the form it was opened in; one that could not be recognised as UTF-16 without a mark is saved with one, with a message), ISO-8859-1 read fallback; convert from the status bar |
 | Line endings | LF / CRLF / CR detect, display, convert (buffer is LF internally; the ending is applied on save). A file that mixes endings shows "Mixed" and asks before a save converts it |
 | Saving | Follows symlinks to the real file and keeps the link, hard links, permissions and extended attributes such as Finder tags. Read-only files are refused, not replaced |
 | Session | Reopens previous tabs, unsaved (draft) buffers, cursor positions, bookmarks, and panel layout on launch; drafts are rewritten crash-safely (no destructive wipe) |
@@ -85,10 +85,7 @@ Recovery files are deliberately retained: after a damaged session index,
 unreferenced or unreadable files in `Drafts/` remain available for manual
 recovery across later launches. Each damaged index gets a unique
 `session.json.corrupt-…` name. If it cannot be read or preserved, automatic
-session writes pause for that run and the app explains why. A session saved
-with a BOM-less UTF-16 tab open cannot be read by builds before that form was
-added: such a build sets the session aside under that `corrupt` name, keeps
-the drafts, and does not restore the tabs. The editor's
+session writes pause for that run and the app explains why. The editor's
 50 MB limit applies to opening, reloading and restoring on-disk files.
 Saving does not apply it: the file on disk is checked in pieces, so a document
 that grew past the limit can still be saved.

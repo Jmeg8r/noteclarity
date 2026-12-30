@@ -198,7 +198,8 @@ while it was in review (commits `009457c` to `37cae44`) and have moved since.
   without converting its line endings (`PluginInstance.swift:259-264`, `:276-284`, `:304-315`), so
   an LF file can be saved with stray CR characters.
 - **P2-07 (fixed by PR 33) A UTF-16 file without a byte-order mark gains one on save**, even
-  with no edits. Such a file now has its own encoding value and is saved without a mark. As found:
+  with no edits. Such a file now has its own encoding value and is saved without a mark,
+  unless its bytes could then not be recognised as UTF-16. As found:
   (`TextModel.swift:77-93`, `:135-140`). Codex gave this no severity; P2 is my grading.
 - **P3-11 "Saved with unrepresentable characters replaced" appears before the write**
   (`AppState.swift:520-522`), so a failed save can show both messages. Severity also mine.
@@ -268,6 +269,15 @@ its own questions is on screen.
 - **P2-20 The timed session backup can record a Save As's provisional binding.** If it runs
   while the mixed-endings question is open and the save is then cancelled, the backup keeps
   the cancelled destination until the next session save (`AppState.swift`, `saveSession`).
+
+## Added on 2026-12-30, reported by Codex on PR 33
+
+Older than PR 33 and outside it. Read by Codex, not reproduced.
+
+- **P2-21 Find and Replace can put carriage returns into the editor.** A literal replacement
+  or a regex template is inserted as typed (`Search.swift`, replace and replace all).
+- **P2-22 Text inserted directly into the editor is not converted to LF.** Only the paste
+  override converts it (`CodeTextView.swift`, `insertText`).
 
 ## Found in the old checkout, already fixed on `main`
 
