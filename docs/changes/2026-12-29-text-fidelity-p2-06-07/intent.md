@@ -11,7 +11,7 @@ chatprd:
 chatprd_pushed_at:
 chatprd_pushed_sha256:
 chatprd_review:
-chatprd_review_status:
+chatprd_review_status: not-run:not-on-allowlist
 chatprd_review_attempts: 0
 risk: high
 risk_reason: "It changes which bytes a save writes for UTF-16 files and for text a plugin inserted; if it breaks, a save can add or change bytes the user never touched."
