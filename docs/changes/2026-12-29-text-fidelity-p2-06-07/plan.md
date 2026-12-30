@@ -11,56 +11,45 @@ Inputs: `intent.md` and `spec.md` in this folder. Requirements R1 to R8 and chec
 are the spec's.
 
 ## Files that change
-- `NoteClarityTests/TextFidelityTests.swift` (new): every test of this change.
+- `NoteClarityTests/TextFidelityTests.swift` (new): thirteen tests. It uses only API that
+  exists on `8432bf3`, so the red check can run it against that commit.
+- `NoteClarityTests/TextModelTests.swift`: three assertions that expected the marked
+  encoding for a BOM-less file now expect the BOM-less one, and the test of the new-file
+  list is added here because it names API the fix adds.
 - `NoteClarity/Models/TextModel.swift`: two `FileEncoding` cases, four display names, the
-  BOM-less branch of `decode`, `encodeExact`, and the list of encodings for new files.
+  BOM-less branch of `decode`, `encodeExact`, the list for new files, the marked form of a
+  BOM-less case, and the two directions of the session form.
 - `NoteClarity/PluginSystem/PluginInstance.swift`: `setText`, `replaceSelection`, `insertAt`.
+- `NoteClarity/App/AppState.swift`: the save check in `write` (R9); `SessionDoc.noBOM` and
+  its use in `saveSession` and `restoreSession` (R8).
 - `NoteClarity/UI/SettingsView.swift`: the default-encoding picker uses the new-file list.
-- `README.md`: the sentence R8 asks for, in the session recovery paragraph.
-- `docs/reviews/2026-12-22-adversarial-review.md`: P2-06 and P2-07 marked fixed by this PR.
-- This folder: `check-red.sh`, `evals.md`, and any deviation noted here.
-
-`AppState.swift` and `StatusBarView.swift` are in the intent's `touches:` in case a `switch`
-needs a new case; the design expects no change to either.
+- `README.md`: the encodings row and one sentence on R9.
+- `docs/reviews/2026-12-22-adversarial-review.md`: P2-06 and P2-07 marked fixed by PR 33;
+  the two older gaps Codex reported on PR 33 added as open (spec C9).
+- This folder: `check-red.sh`, `evals.md`, and the deviations below.
 
 ## Order of work
-1. James accepts `evals.md`.
-2. Red commit, subject `test(text-fidelity): red`: add `TextFidelityTests.swift` only. It
-   builds against today's API: the new cases are reached through their stored values
-   (`FileEncoding(rawValue: "utf16leNoBOM")`), never by name. Tests, by spec check:
-   - A1 `testPluginWritesLeaveNoCarriageReturnInTheBuffer`
-   - A2 `testReplaceSelectionPutsTheCaretAfterTheNormalizedText`
-   - A3 `testSaveAfterPluginInsertWritesOnlyTheDocumentsLineEnding`
-   - A4 `testBOMlessUTF16FilesSaveUneditedWithIdenticalBytes`, and the control
-     `testUTF16FilesWithAMarkSaveUneditedWithIdenticalBytes`
-   - A5 `testUTF16EntriesHaveTheNamesInTheSpec`, and the control
-     `testStoredEncodingValuesKeepTheirMeaning`
-   - A9 `testASessionInTheCurrentFormatRestoresEveryEncoding` (control)
-   - A10 `testBOMlessUTF16EncodingSurvivesSessionReloadAndSaveAs`
-   - A11 `testChoosingAUTF16FormDecidesWhetherTheSaveWritesAMark`
-   - A12 `testBOMlessUTF16DecodesAndEncodesToTheSameBytes`
-   The file tests use a scratch folder and `AppState` as `FileFidelityTests` does; the plugin
-   tests build a `PluginInstance` as `PluginLifecycleTests` does. Run `check-red.sh`: the
-   eight red tests fail and the three controls pass.
-3. Fix commit for line endings (R1 to R3): the three plugin writes normalize to LF, and
-   `replaceSelection` takes the caret from the normalized text.
-4. Fix commit for the byte-order mark (R4 to R6): the model change, the new-file list and
-   the Settings picker. In the same commit add `testNewFileEncodingsAreTheFiveExistingOnes`
-   (the rest of A5); it names the new list, so it cannot build before this commit and has
-   no red run.
-5. Docs commit: the README sentence (R8) and the findings list.
-6. Run every row of `evals.md`, `bash Scripts/check-plugins.sh`, and take the A8 screenshot
-   from a headless launch with `NOTECLARITY_SUPPORT_DIR` set to a scratch folder
-   (`learnings/2026-07-20-headless-verification-of-a-gui-app.md`).
-7. Push, open the PR with `forge-pr create`, post the test result and the screenshot, run
-   the Codex review, and merge with `forge-pr merge` (the PR number, `--method merge`) once CI, the gate and
-   Codex pass. Check the GitHub mirror build at the merge commit.
+1. James accepts `evals.md` (first on 2026-12-30; again after the reopen below).
+2. Red commit `0aff54c`: the first version of the tests. Kept as history.
+3. Fix commits for line endings (R1 to R3) and for the byte-order mark (R4 to R6),
+   then PR 33 and Codex round 1, which failed with five P2s (comment 43508 on the PR).
+4. After round 1: revise the spec (C2, C8, C9, R6, R8, R9), reopen `evals.md`, and have
+   James accept it again before any further code commit.
+5. Rewrite the tests to the thirteen named in `check-red.sh`, then commit the session form
+   (R8), the save check (R9), and the docs.
+6. Run every row of `evals.md` and post the results on the PR.
+7. The A8 screenshot is taken by James from a dev build launched with a scratch
+   `NOTECLARITY_SUPPORT_DIR`, a `NOTECLARITY_UPDATE_API` that is not the live one, and the
+   per-run bundle id `Scripts/test.sh` builds with.
+8. Codex review; merge with `forge-pr merge` (the PR number, `--method merge`) once CI, the
+   gate and Codex pass. Check the GitHub mirror build at the merge commit.
 
 ## Risks
 - A test that cannot be made to fail on `56e9ee4` means the finding is not as read. Stop
   and report it; do not adjust the test until it fails.
-- A session saved with a BOM-less UTF-16 tab is unreadable by older builds (spec C2).
-  The tests use a scratch support folder, so the real session is never written.
+- The tests use the test host's own support folder, so the real session is never written.
+- The save check runs the detector on every BOM-less UTF-16 save. It reads the first 1024
+  bytes only, so the cost does not grow with the file.
 - The renamed labels appear in two toasts that print the encoding's name. They follow the
   model's names with no further change.
 - Review rounds that keep finding new P2s: the change is small and in model code, so stop
@@ -78,3 +67,13 @@ the plugin contract check, the README sentence, the screenshot, and the Codex re
 - Normalizing inside `EditorController`. Its other callers already pass LF text, and the
   plugin boundary is where foreign text enters.
 - An in-app notice for the downgrade case. James chose a README note (spec C2).
+- Remembering the encoding across reload and restore, as Codex suggested for its round 1
+  finding. James chose the check at the save (spec C8).
+
+## Deviations
+- The red check no longer finds a red commit by its subject. It runs the test file of the
+  PR head against the source at `8432bf3`. Two tests of the first version failed at their
+  first line, before the behaviour they name (Codex round 1), and the tests had to change
+  after the fixes were committed, so no single red commit could hold them.
+- A README warning about older builds (first R8) is dropped: the session file stays
+  readable by them (spec C2).

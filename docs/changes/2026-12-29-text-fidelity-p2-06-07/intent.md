@@ -37,7 +37,7 @@ without the user asking, and neither is marked fixed:
    that inserts CRLF or CR text leaves carriage returns in the buffer, and the next save
    writes them into the file beside the document's own line ending.
 2. **P2-07** A UTF-16 file with no byte-order mark gains one on save, even with no edits.
-   `FileEncoding.detect` reads such a file as `.utf16le` or `.utf16be`, and `encodeExact`
+   `FileEncoding.decode` reads such a file as `.utf16le` or `.utf16be`, and `encodeExact`
    puts a mark in front of both.
 
 Both were read in the code on `main` at `56e9ee4`. Neither has been reproduced by a test yet.

@@ -23,16 +23,19 @@ intent's Proposed outcome; two readings. New encoding values travel wherever `en
 already goes (reload, session, Save As), so no path can forget them. A separate flag keeps an
 older build able to read the session, but every path that copies or rebuilds a document must
 carry it, which is how P2-08 happened with the mixed-endings flag. *Resolution (James,
-2026-12-30):* "New encoding values". The cost he accepted is in C2.
+2026-12-30):* "New encoding values", in memory. After Codex round 1 on PR 33 he approved
+two changes ("Yes, both"): the session file keeps its older form (C2), and a save checks
+that a file without a mark can still be recognised (C8).
 
-**C2. An older build cannot read a session that names a new encoding value.** *Source:*
-intent Open questions; ChatPRD F8. `restoreSession` decodes the whole session at once
-(`AppState.swift`, `restoreSession`); a value it does not know fails the decode, and the
-build moves the session file aside as `corrupt-<id>`, shows a message and keeps the drafts.
-The tabs are not restored. This applies to the 2.0.0 (2) build in `/Applications` if it is
-started after a newer build saved a session with a BOM-less UTF-16 tab open. *Resolution
-(James, 2026-12-30):* accepted with C1, with a "README note" that says so (R8). Sessions
-written by the current build still restore in the new one (R6).
+**C2. An older build must still read the session file.** *Source:* intent Open questions;
+ChatPRD F8; Codex round 1 on PR 33. The first draft of this spec accepted that an older
+build could not read a session naming a new value, and said such a build sets the session
+aside and keeps the drafts. That is what `main` does, not what the 2.0.0 (2) build in
+`/Applications` does: its source (`5dbed4a`) returns silently from a session it cannot
+decode and its next session save deletes drafts the new session does not name. *Resolution
+(James, 2026-12-30, replacing the earlier one):* the session file keeps the five stored
+values an older build knows, and records "no mark" in a separate key that older builds
+ignore (R6, R8). No README warning is needed, because no session becomes unreadable.
 
 **C3. Whether the user can choose the BOM-less forms.** *Source:* intent Open questions;
 ChatPRD F7. *Resolution (James, 2026-12-30):* "Status bar only". The status bar's encoding
@@ -55,9 +58,23 @@ The draft recommended leaving them; ChatPRD disagreed (F6, F8, F9). *Resolution 
 "UTF-16 LE (no BOM)" and "UTF-16 BE (no BOM)". Only the displayed text changes; the stored
 values `utf16le` and `utf16be` keep their meaning.
 
-**C7. A6 matches text and is a tripwire.** It reads the `** TEST SUCCEEDED **` line and
+**C7. E3 matches text and is a tripwire.** It reads the `** TEST SUCCEEDED **` line and
 the `Executed N tests` count from the test log, so it depends on that output format, and a
 count can hide a test that was renamed or removed while another was added.
+
+**C8. Without a mark, nothing in the file says it is UTF-16.** *Source:* Codex round 1 on
+PR 33. The app detects the encoding again on reload and on session restore, and the
+detector needs enough zero bytes to recognise UTF-16. A BOM-less file edited down to text
+with few of them (for example only CJK characters) would be read back as something else.
+*Resolution (James, 2026-12-30):* check at the save. If the bytes about to be written
+would not be detected as the document's own BOM-less encoding, the save writes the marked
+form and says so (R9). Remembering the encoding across reload and restore was the option
+not taken: every such path would have to carry it.
+
+**C9. Find and Replace and typed input can still put a carriage return in the buffer.**
+*Source:* Codex round 1 on PR 33 (`Search.swift`, `CodeTextView.swift`), read, not
+reproduced. Both are older than this change and outside it. They are added to the findings
+list as open.
 
 ## Requirements
 - **R1.** After a plugin calls `setText`, `replaceSelection` or `insertAt` with text that
@@ -69,8 +86,8 @@ count can hide a test that was renamed or removed while another was added.
   Proposed outcome; Success signals)
 - **R4.** A UTF-16 file opened without a byte-order mark is saved without one; one opened
   with a mark keeps it. Opened and saved unedited, the bytes on disk are identical, in LE
-  and BE. A file with mixed line endings still gets PR 28's question first. (intent:
-  Proposed outcome, second paragraph)
+  and BE. A file with mixed line endings still gets PR 28's question first, and R9 is the
+  other exception. (intent: Proposed outcome, second paragraph)
 - **R5.** The status bar's encoding menu lists "UTF-16 LE BOM", "UTF-16 BE BOM", "UTF-16 LE
   (no BOM)" and "UTF-16 BE (no BOM)", ticks the one the active document has, and lets the
   user choose any of them; the choice decides whether the next save writes a mark. The
@@ -78,19 +95,24 @@ count can hide a test that was renamed or removed while another was added.
   two marked UTF-16 ones under their new names. (C3, C6)
 - **R6.** A session or a default-encoding setting written by the current build reads the
   same in the new build: the five existing stored values and their meanings do not change.
-  (intent: Constraints)
+  A session written by the new build uses only those five values for `encoding`, so the
+  2.0.0 (2) build's session reader decodes it. (intent: Constraints; C2)
 - **R7.** `Plugins/noteclarity.d.ts` and `BundledPlugins/noteclarity.d.ts` do not change.
   (intent: Constraints)
-- **R8.** The README says that a session saved with a BOM-less UTF-16 tab open cannot be
-  read by builds before this change, and that such a build sets the session aside and keeps
-  the drafts. (C2)
+- **R8.** A tab whose document has a BOM-less encoding gets `noBOM: true` in its session
+  entry, and restoring that entry in the new build gives the BOM-less encoding back,
+  for a clean tab and for an unsaved draft. (C2)
+- **R9.** When a BOM-less UTF-16 document is saved and the bytes about to be written would
+  not be detected as that same encoding, the save writes the marked form of that byte
+  order instead, the document's encoding becomes the marked one, and a message says so
+  after the write succeeds. An empty document is written as an empty file. (C8)
 
 ## Design
 **Line endings (R1 to R3).** In `PluginInstance.swift`, the three write calls pass the
 plugin's text through `LineEnding.normalizeToLF` before it reaches the editor, as
 `CodeTextView.paste` already does for pasted text. `replaceSelection` computes the caret
-from the normalized text. `EditorController` does not change: its other callers (find and
-replace, reload) pass text the app already holds in LF form.
+from the normalized text. `EditorController` does not change. This covers the three
+plugin writes only; Find and Replace and typed input are C9.
 
 **Byte-order mark (R4 to R6).** `FileEncoding` gains two cases with the stored values
 `utf16leNoBOM` and `utf16beNoBOM`. The display names of all four UTF-16 cases are the ones
@@ -98,54 +120,73 @@ in R5. `FileEncoding.decode` returns them
 from the branch that recognises UTF-16 without a mark; the branches that read a mark keep
 returning `.utf16le` and `.utf16be`. `encodeExact` writes the two new cases with no mark.
 Everything that already carries a document's encoding (the document, the session entry,
-the reload comparison, `setEncoding`) carries the new values with no further change, and
-the compiler rejects any `switch` that leaves them out. A file whose mark is added or
+the reload comparison, `setEncoding`) carries the new values in memory with no further
+change. A `switch` with no `default` cannot leave them out; `encodeLossy` has a `default`
+and sends them to `encodeExact`, which is right for them. A file whose mark is added or
 removed by another program reads as a changed encoding on reload, as a change between
 UTF-8 and UTF-8 BOM does today.
+
+**Session file (R6, R8).** `SessionDoc` gains an optional `noBOM`. Writing an entry stores
+the marked value of the same byte order in `encoding` and `noBOM: true`; reading combines
+them. `FileEncoding` provides both directions, so the session code holds no table.
+
+**Save check (R9).** In `AppState.write`, after the text is encoded and before the write:
+for a BOM-less encoding with non-empty bytes, if `FileEncoding.decode` of those bytes does
+not return the same encoding, the document's encoding is set to the marked form and the
+text is encoded again. The message is shown after `FileSaver.write` succeeds.
 
 `FileEncoding` gets a list of the encodings offered for new files, which is the five
 existing cases. `SettingsView` uses that list; `StatusBarView` keeps using all cases.
 
 ## Security and data
 No new permission, network call, file path or stored secret. The stored-value change is
-additive: two new strings can appear in `session.json`. What an older build does with them
-is C2. Nothing is logged that was not logged before.
+additive: one new optional key, `noBOM`, can appear in a `session.json` entry. Older builds
+ignore it (C2). Nothing is logged that was not logged before.
 
 ## Acceptance checks
 - **A1 (R1).** A test calls each of the three plugin writes with CRLF text and with lone
   CR text and asserts the buffer has no carriage return and the expected LF text. Fails on
-  `56e9ee4`.
-- **A2 (R2).** A test selects a range, calls `replaceSelection` with CRLF text, and asserts
-  the caret offset. Fails on `56e9ee4`.
+  `8432bf3`.
+- **A2 (R2).** A test selects a range, calls `replaceSelection` with CRLF text of a different
+  length that includes a character outside the basic plane, and asserts the caret offset. Fails on `8432bf3`.
 - **A3 (R3).** A test has a plugin insert CRLF text into a CRLF document, saves through the
   app's save path, and asserts every line ending in the saved bytes is CRLF. Fails on
-  `56e9ee4`.
+  `8432bf3`.
 - **A4 (R4).** A test writes UTF-16 files to disk (LE and BE, with and without a mark),
   opens and saves each unedited through the app's open and save path, and compares the
-  bytes. The two cases without a mark fail on `56e9ee4`; the two with a mark pass there and
+  bytes; it then edits and saves each, to show the write ran. The two cases without a mark fail on `8432bf3`; the two with a mark pass there and
   are the control.
 - **A5 (R5, R6).** A test asserts the list for new files equals the five existing cases,
   that the four UTF-16 cases have the names in R5, and that a settings value holding each
   of the five existing stored values decodes to the same case as before.
-- **A9 (R6).** A test restores a session file written in the current format, with one tab
-  for each of the five existing stored values, and asserts every tab comes back with its
-  encoding. Passes on `56e9ee4` and after the fix; it is a control against changing a
-  stored value.
-- **A10 (R4, C1).** A test opens a BOM-less UTF-16 file and asserts the encoding survives
-  a session save and restore, a reload after an outside edit that keeps the file BOM-less,
-  and Save As to a new name, whose bytes have no mark. Fails on `56e9ee4`.
+- **A9 (R6).** A test opens one unsaved draft for each of the five existing stored values,
+  restores the session, and asserts every tab comes back with its encoding. Passes on
+  `8432bf3` and after the fix; it is a control against changing a stored value.
+- **A10 (R4).** A test opens a BOM-less UTF-16 file, in LE and in BE, and asserts that a
+  reload after an outside edit shows the new text with the encoding kept, that the
+  encoding survives a session save and restore, and that Save As writes no mark. Fails on
+  `8432bf3`.
+- **A14 (R6, R8).** A test saves a session with an unsaved BOM-less draft and asserts the
+  entry's `encoding` is one of the five existing values, that `noBOM` is true, that a copy
+  of the 2.0.0 (2) build's session types decodes the file, and that restoring gives the
+  BOM-less encoding back. Fails on `8432bf3`.
+- **A15 (R9).** A test opens a BOM-less file of four Latin and two CJK characters, in LE
+  and in BE, deletes the Latin ones and saves. The file has a mark, the document's encoding
+  is the marked one, and a reload shows the same text. Passes on `8432bf3`, where every
+  UTF-16 save wrote a mark; it is the control that the fix did not lose that protection.
 - **A11 (R5).** A test opens a UTF-16 file with a mark, chooses the BOM-less form, saves,
-  and asserts the bytes have no mark; then the reverse. Fails on `56e9ee4`.
+  and asserts the bytes have no mark; then the reverse. Fails on `8432bf3`.
 - **A12 (R4).** A test decodes BOM-less UTF-16 LE and BE bytes with `FileEncoding.decode`
   and encodes the text again with the encoding it returned; the bytes are equal. Fails on
-  `56e9ee4`. (intent: Success signals, first line)
-- **A13 (R8).** The README sentence in R8 is present; read in review.
+  `8432bf3`. (intent: Success signals, first line)
 - **A6 (all).** `bash Scripts/test.sh` ends with `** TEST SUCCEEDED **` and runs at least
-  210 tests (tripwire, C7).
+  224 tests: the 210 on `8432bf3` plus the fourteen this change adds (tripwire, C7).
 - **A7 (R7).** `bash Scripts/check-plugins.sh` exits 0 and `git diff` against the merge
   base shows no change to either `noteclarity.d.ts`.
 - **A8 (R5).** A screenshot of the status bar menu with a BOM-less UTF-16 LE file open
   shows the four names in R5 and the tick on "UTF-16 LE (no BOM)".
+- **A13 (R9).** The README says a file without a mark gains one, with a message, when it
+  could not otherwise be recognised; read in review.
 
 ## Open questions
 None. The intent's two open questions are answered by C2 and C3 (James, 2026-12-30).
