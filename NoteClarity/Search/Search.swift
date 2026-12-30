@@ -181,8 +181,11 @@ extension AppState {
     private func replacementText(for match: NSTextCheckingResult,
                                  regex: NSRegularExpression,
                                  in text: String) -> String {
-        guard findState.options.useRegex else { return findState.replacement }
+        // Converted here, not only where the editor takes it: the caret and the scope after
+        // a replacement are counted from this text.
+        guard findState.options.useRegex else { return LineEnding.normalizeToLF(findState.replacement) }
         // Template form supports $1…$n capture references.
-        return regex.replacementString(for: match, in: text, offset: 0, template: findState.replacement)
+        return LineEnding.normalizeToLF(
+            regex.replacementString(for: match, in: text, offset: 0, template: findState.replacement))
     }
 }
