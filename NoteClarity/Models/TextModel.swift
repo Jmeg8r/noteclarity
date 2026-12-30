@@ -3,7 +3,12 @@ import Foundation
 // MARK: - File encoding
 
 enum FileEncoding: String, Codable, CaseIterable, Identifiable {
-    case utf8, utf8bom, utf16le, utf16be, latin1
+    /// `utf16le` and `utf16be` write a byte-order mark; the `NoBOM` cases do not.
+    /// The stored values are in sessions and settings, so they never change meaning.
+    case utf8, utf8bom, utf16le, utf16leNoBOM, utf16be, utf16beNoBOM, latin1
+
+    /// What a new file can default to: a file with no bytes yet has no mark to keep.
+    static let forNewFiles: [FileEncoding] = [.utf8, .utf8bom, .utf16le, .utf16be, .latin1]
 
     var id: String { rawValue }
 
@@ -11,8 +16,10 @@ enum FileEncoding: String, Codable, CaseIterable, Identifiable {
         switch self {
         case .utf8: return "UTF-8"
         case .utf8bom: return "UTF-8 BOM"
-        case .utf16le: return "UTF-16 LE"
-        case .utf16be: return "UTF-16 BE"
+        case .utf16le: return "UTF-16 LE BOM"
+        case .utf16leNoBOM: return "UTF-16 LE (no BOM)"
+        case .utf16be: return "UTF-16 BE BOM"
+        case .utf16beNoBOM: return "UTF-16 BE (no BOM)"
         case .latin1: return "ISO-8859-1"
         }
     }
@@ -83,12 +90,12 @@ enum FileEncoding: String, Codable, CaseIterable, Identifiable {
             let quarter = max(1, sample.count / 4)
             if oddZeros >= quarter, let s = String(data: data, encoding: .utf16LittleEndian),
                s.data(using: .utf16LittleEndian) == data {
-                return DecodedFile(text: s, encoding: .utf16le,
+                return DecodedFile(text: s, encoding: .utf16leNoBOM,
                                    hadDecodingErrors: false, looksBinary: false)
             }
             if evenZeros >= quarter, let s = String(data: data, encoding: .utf16BigEndian),
                s.data(using: .utf16BigEndian) == data {
-                return DecodedFile(text: s, encoding: .utf16be,
+                return DecodedFile(text: s, encoding: .utf16beNoBOM,
                                    hadDecodingErrors: false, looksBinary: false)
             }
         }
@@ -124,7 +131,7 @@ enum FileEncoding: String, Codable, CaseIterable, Identifiable {
     }
 
     /// Exact encoding or nil — this layer is never silently lossy (P1-04).
-    /// The BOM is prepended where the encoding requires one; the LE/BE
+    /// The BOM is prepended for the encodings that carry one; the LE/BE
     /// Foundation encodings do not emit a BOM on their own.
     func encodeExact(_ string: String) -> Data? {
         switch self {
@@ -135,9 +142,13 @@ enum FileEncoding: String, Codable, CaseIterable, Identifiable {
         case .utf16le:
             guard let body = string.data(using: .utf16LittleEndian) else { return nil }
             return Data([0xFF, 0xFE]) + body
+        case .utf16leNoBOM:
+            return string.data(using: .utf16LittleEndian)
         case .utf16be:
             guard let body = string.data(using: .utf16BigEndian) else { return nil }
             return Data([0xFE, 0xFF]) + body
+        case .utf16beNoBOM:
+            return string.data(using: .utf16BigEndian)
         case .latin1:
             return string.data(using: .isoLatin1, allowLossyConversion: false)
         }

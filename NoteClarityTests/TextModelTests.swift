@@ -38,17 +38,17 @@ final class TextModelTests: XCTestCase {
         // next save silently converts it.
         let le = FileEncoding.decode("hello".data(using: .utf16LittleEndian)!)
         XCTAssertEqual(le.text, "hello")
-        XCTAssertEqual(le.encoding, .utf16le)
+        XCTAssertEqual(le.encoding, .utf16leNoBOM)
         XCTAssertFalse(le.looksBinary)
         let be = FileEncoding.decode("hello".data(using: .utf16BigEndian)!)
         XCTAssertEqual(be.text, "hello")
-        XCTAssertEqual(be.encoding, .utf16be)
+        XCTAssertEqual(be.encoding, .utf16beNoBOM)
     }
 
     func testBOMlessUTF16NonASCIIDetected() {
         let decoded = FileEncoding.decode("héllo wörld".data(using: .utf16LittleEndian)!)
         XCTAssertEqual(decoded.text, "héllo wörld")
-        XCTAssertEqual(decoded.encoding, .utf16le)
+        XCTAssertEqual(decoded.encoding, .utf16leNoBOM)
     }
 
     func testLatin1Fallback() {

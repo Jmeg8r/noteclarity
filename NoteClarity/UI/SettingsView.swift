@@ -90,7 +90,7 @@ private struct FilesPane: View {
     var body: some View {
         Form {
             Picker("Default encoding:", selection: $settings.defaultEncoding) {
-                ForEach(FileEncoding.allCases) { encoding in
+                ForEach(FileEncoding.forNewFiles) { encoding in
                     Text(encoding.displayName).tag(encoding)
                 }
             }

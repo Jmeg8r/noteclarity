@@ -234,6 +234,11 @@ final class TextFidelityTests: XCTestCase {
         XCTAssertEqual(try encoding("utf16beNoBOM").displayName, "UTF-16 BE (no BOM)")
     }
 
+    func testNewFileEncodingsAreTheFiveExistingOnes() {
+        XCTAssertEqual(FileEncoding.forNewFiles.map(\.rawValue), ["utf8", "utf8bom", "utf16le", "utf16be", "latin1"])
+        XCTAssertEqual(Set(FileEncoding.allCases).subtracting(FileEncoding.forNewFiles), [.utf16leNoBOM, .utf16beNoBOM])
+    }
+
     func testStoredEncodingValuesKeepTheirMeaning() throws {
         let expected: [(String, [UInt8])] = [
             ("utf8", [0x61]),
