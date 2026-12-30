@@ -101,5 +101,6 @@ they were saved.
 - Whether the conversion belongs in the few shared write functions or at each caller. For
   the plan. One shared place covers paths nobody listed; each caller leaves the next new
   one open.
-- What to do with a draft that already holds a CR when this build restores it: convert the
-  text and move its positions to match, or keep the limit and say so.
+- What to do with a draft that already holds a CR when this build restores it. *Answered
+  (James, 2026-12-30, "Move the positions"):* restore converts the text and moves each
+  saved bookmark and cursor to the same text in the converted draft.
