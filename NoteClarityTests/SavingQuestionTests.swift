@@ -37,8 +37,8 @@ final class SavingQuestionTests: XCTestCase {
         if !condition { throw Prerequisite(description: what) }
     }
 
-    private func expect<T: Equatable>(_ actual: T, _ expected: T, _ what: String, line: UInt = #line) {
-        XCTAssertEqual(actual, expected, "BEHAVIOUR: \(what)", line: line)
+    private func expect<T: Equatable>(_ actual: @autoclosure () throws -> T, _ expected: T, _ what: String, line: UInt = #line) {
+        XCTAssertEqual(try actual(), expected, "BEHAVIOUR: \(what)", line: line)
     }
 
     private var ownTabs: [Document] { app.documents.filter { $0.url?.path.contains("nc-question-") == true } }
@@ -125,14 +125,20 @@ final class SavingQuestionTests: XCTestCase {
         let one = try open(first), two = try open(second)
         try edit(one, to: "one edited")
         try edit(two, to: "two edited")
+        var asked: [UUID] = [], markedBeforeItsQuestion = false
         app.askSaveBeforeClosing = { document in
+            asked.append(document.id)
             if document.id == one.id {
                 try? FileManager.default.moveItem(at: second, to: moved)
                 self.app.recheckAllDocumentsForExternalChanges()
+            } else {
+                markedBeforeItsQuestion = document.fileState == .missing
             }
             return .save
         }
         app.closeOthers(keeping: keep)
+        try need(asked == [one.id, two.id], "both tabs were not asked about, in order")
+        try need(markedBeforeItsQuestion, "the second tab was not marked before its question")
         try need(contents(moved) == "two", "the file was not moved")
         expect(contents(first), "one edited", "the first tab is saved")
         expect(contents(second), nil, "nothing is written at the old name")
@@ -146,17 +152,28 @@ final class SavingQuestionTests: XCTestCase {
         try edit(one, to: "one edited")
         try edit(two, to: "two edited")
         try need(app.documents.filter(\.isDirty).count == 2, "another tab is dirty too")
-        // The second file goes during the first tab's question, and the watcher gets time to see it.
+        // The second file goes during the first tab's question, and its own watcher marks the tab.
+        var asked: [UUID] = [], markedBeforeItsQuestion = false
         app.askSaveBeforeClosing = { document in
+            asked.append(document.id)
             if document.id == one.id {
                 try? FileManager.default.moveItem(at: second, to: moved)
-                RunLoop.main.run(until: Date().addingTimeInterval(1))
+                let deadline = Date().addingTimeInterval(10)
+                while two.fileState != .missing, Date() < deadline {
+                    RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+                }
+            } else {
+                markedBeforeItsQuestion = document.fileState == .missing
             }
             return .save
         }
         expect(app.handleTermination() == .terminateCancel, true, "the quit stops")
+        try need(asked == [one.id, two.id], "both tabs were not asked about, in order")
+        try need(markedBeforeItsQuestion, "the second tab was not marked before its question")
         try need(contents(moved) == "two", "the file was not moved")
+        expect(contents(first), "one edited", "the first tab is saved")
         expect(contents(second), nil, "nothing is written at the old name")
+        expect(two.currentText, "two edited", "the text is still there")
         expect(two.isDirty, true, "the text still counts as unsaved")
     }
 
@@ -223,10 +240,9 @@ final class SavingQuestionTests: XCTestCase {
 
     func testATagAndAnAccessRuleAddedDuringAQuestionSurviveTheSave() throws {
         for (name, isHardLinked) in [("replaced.txt", false), ("in-place.txt", true)] {
-            let url = try file(name, "a\r\nb\n")
-            if isHardLinked {
-                try FileManager.default.linkItem(at: url, to: folder.appendingPathComponent("second-name.txt"))
-            }
+            let url = try file(name, "a\r\nb\n"), sibling = folder.appendingPathComponent("second-name.txt")
+            if isHardLinked { try FileManager.default.linkItem(at: url, to: sibling) }
+            let before = try XCTUnwrap(FileStamp.of(url)).identity
             let document = try open(url)
             try edit(document, to: "a\nb\nc\n")
             var added = false
@@ -239,8 +255,13 @@ final class SavingQuestionTests: XCTestCase {
             try need(added, "the tag or the rule was not added")
             expect(saved, true, "\(name): the save goes through")
             expect(contents(url)?.contains("c"), true, "\(name): the text is written")
-            expect(getxattr(url.path, "com.example.tag", nil, 0, 0, 0), 1, "\(name): the tag is kept")
-            expect(Self.run("/bin/ls", ["-le", url.path])?.contains("deny execute"), true, "\(name): the rule is kept")
+            // A new file was put in place for the one, and the file itself rewritten for the other.
+            expect(try FileStamp.of(url)?.identity == before, isHardLinked, "\(name): the write went the expected way")
+            if isHardLinked { expect(contents(sibling), contents(url), "\(name): both names have the text") }
+            var tag = [UInt8](repeating: 0, count: 8)
+            let length = getxattr(url.path, "com.example.tag", &tag, tag.count, 0, 0)
+            expect(String(decoding: tag.prefix(max(0, length)), as: UTF8.self), "v", "\(name): the tag is kept")
+            expect(Self.run("/bin/ls", ["-le", url.path])?.contains("everyone deny execute"), true, "\(name): the rule is kept")
         }
     }
 
