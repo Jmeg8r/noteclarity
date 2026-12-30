@@ -165,7 +165,7 @@ then enables it and stores a grant.
   (`FileWatcher.swift:57`). An outside change within about 300 ms of a save, or on a volume
   where the watcher gets no events, is overwritten without a prompt. Read only. The watcher
   still cancels the pending notice; what remains open in saving is
-  P2-11 and P2-18 to P2-20.
+  P2-11, P2-18 to P2-20 and P2-28.
 - **P3-05 A file of NUL bytes opens as UTF-16 text with no binary warning**, and UTF-8
   without a byte-order mark that is cut off or has one bad byte opens as Latin-1 with no
   notice (`TextModel.swift:84`, `:99`). With a byte-order mark, bad UTF-8 shows a recovery
@@ -233,7 +233,8 @@ Saving (PR 28, `docs/changes/2026-12-23-p2-data-integrity`):
   question, with a message while a main window is open. As found: Choosing Save
   writes a new file at the old name; the renamed file keeps the old contents.
 - **P2-11 Restoring a session re-reads an unedited document by its name.** If the name is a link
-  that was redirected, the tab silently becomes the other file (`AppState.swift`, session restore).
+  that was redirected, the tab silently becomes the other file (`AppState.swift`, session restore). Tracked as
+  APPS-104.
 - **P2-12 (answered in the spec by PR 36) A tag or access-list change made while a save question
   is open is not noticed.** A test shows the change is kept by the save, so nothing is lost; the
   spec now says so. As found: The
@@ -333,6 +334,15 @@ app. Neither loses text.
   without a mark (`AppState.swift`, `write`). The saved file is correct.
 - Also from that round, P3: no test drives the three places in `write` that ask
   `textForSave` again (the marked form, Convert to UTF-8, the lossy save).
+
+Open, reported by Codex round 4 on PR 36 as already on `main` and not made worse by it.
+Reproduced at `0966593` with a temporary test.
+
+- **P2-28 (APPS-105) Save can recreate a file the tab followed and that then moved again.** A tab
+  is marked as missing its file. While its close question is open, the moved file is opened, the
+  tab follows it, and that file is moved once more. Save then writes the followed name again and
+  the tab closes, although the user was only told about the first name (`AppState.swift`,
+  `documentsKnownMissing` remembers the tab, not the file).
 
 ## Found in the old checkout, already fixed on `main`
 
