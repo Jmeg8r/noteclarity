@@ -135,12 +135,17 @@ them. `FileEncoding` provides both directions, so the session code holds no tabl
 for a BOM-less encoding, if `FileEncoding.decode` of those bytes does not return the same
 encoding, the text is encoded again in the marked form. Once `FileSaver.write` succeeds the
 document's encoding is set to the marked form and the message is shown; a failed write
-changes neither. `decode` samples 1024 bytes for its zero-byte test and then converts the
-whole data, so the check costs one more pass over the file.
+changes neither. `decode` samples 1024 bytes for its zero-byte test and then converts and
+re-encodes the whole data, possibly for both byte orders, so the check's cost is linear in
+the file's size.
 
-**Line-ending replacement.** `LineEnding.normalizeToLF` and `serialize` compare literally.
-The default comparison treats a line ending followed by a combining mark as one unit, so
-it could leave a CR in place or double a newline (Codex round 2 on PR 33).
+**Line-ending replacement.** `LineEnding.normalizeToLF` compares literally: the default
+comparison treats a line ending followed by a combining mark as one unit, so it could leave
+a CR in place or double a newline (Codex round 2 on PR 33). `serialize` walks the text one
+scalar at a time for the same reason. For CRLF and CR output a bare LF becomes one
+terminator, and so does a CRLF already in the buffer; a lone CR is copied. Before this
+change a CRLF in the buffer was written with a doubled CR unless a combining mark followed
+it, and an LF before a combining mark was not converted at all. LF output is unchanged.
 
 `FileEncoding` gets a list of the encodings offered for new files, which is the five
 existing cases. `SettingsView` uses that list; `StatusBarView` keeps using all cases.
@@ -179,11 +184,17 @@ ignore it (C2). Nothing is logged that was not logged before.
   BOM-less encoding back. Fails on `8432bf3`.
 - **A15 (R9).** A test opens a BOM-less file of four Latin and two CJK characters, in LE
   and in BE, deletes the Latin ones and saves. The file has a mark, the document's encoding
-  is the marked one, and a reload through the app shows the same text. It then empties the
-  document and saves: the file is the mark alone, and text typed after a reload is saved as
-  UTF-16 with a mark. Passes on `8432bf3`, where every UTF-16 save wrote a mark; it is the
-  control that the fix did not lose that protection. The message of R9 is asserted in A11.
-- **A11 (R5).** A test opens a UTF-16 file with a mark, chooses the BOM-less form, saves,
+  is the marked one, and a reload through the app, after the buffer and encoding are thrown
+  away in memory, shows the same text. Passes on `8432bf3`, where every UTF-16 save wrote a
+  mark; it is the control that the fix did not lose that protection. The rest of R9 is in
+  A11.
+- **A11 (R5, R9).** The same test then covers R9: text that would not be read back as the
+  chosen BOM-less form keeps the mark, the document becomes the marked encoding and one new
+  message says so; a write that fails changes neither the encoding nor the messages; and a
+  document emptied while still BOM-less is written as the mark alone, read back as the
+  marked encoding by a reload and a session restore, with text typed afterwards saved as
+  UTF-16.
+- **A11 first part (R5).** A test opens a UTF-16 file with a mark, chooses the BOM-less form, saves,
   and asserts the bytes have no mark; then the reverse. Fails on `8432bf3`.
 - **A12 (R4).** A test decodes BOM-less UTF-16 LE and BE bytes with `FileEncoding.decode`
   and encodes the text again with the encoding it returned; the bytes are equal. Fails on

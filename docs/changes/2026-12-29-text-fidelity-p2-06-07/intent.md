@@ -48,8 +48,9 @@ writes the document's one line ending. The caret after
 `replaceSelection` sits at the end of the inserted text.
 
 A UTF-16 file opened without a byte-order mark is saved without one, and one opened with a
-mark keeps it. Opening such a file and saving it unedited leaves its bytes identical. A file
-with mixed line endings is the exception: the question PR 28 added comes first, as today.
+mark keeps it. Opening such a file and saving it unedited leaves its bytes identical. Two
+exceptions: a file with mixed line endings gets the question PR 28 added first, as today,
+and a save whose bytes could not be read back as the same encoding keeps the mark (spec R9).
 
 ## Affected users and systems
 Anyone who saves a BOM-less UTF-16 file, or who runs a plugin that inserts text copied from a

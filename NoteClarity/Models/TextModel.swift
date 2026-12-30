@@ -33,9 +33,10 @@ enum FileEncoding: String, Codable, CaseIterable, Identifiable {
         }
     }
 
-    /// Whether `data`, written by this encoding, would be read back as this encoding.
-    /// Only a BOM-less case can fail: nothing in its bytes says what they are, and
-    /// `decode` needs enough zero bytes to tell. Empty data fails too: it reads as UTF-8.
+    /// For a BOM-less UTF-16 case: whether `data`, written by it, would be read back as
+    /// the same case. Nothing in such bytes says what they are, and `decode` needs enough
+    /// zero bytes to tell; empty data reads as UTF-8. Every other case answers true
+    /// without looking, because only these two are checked before a save (R9).
     func isRecognised(in data: Data) -> Bool {
         marked == self || FileEncoding.decode(data).encoding == self
     }
@@ -267,7 +268,25 @@ enum LineEnding: String, Codable, CaseIterable, Identifiable {
     }
 
     func serialize(_ lfText: String) -> String {
-        self == .lf ? lfText : lfText.replacingOccurrences(of: "\n", with: terminator, options: .literal)
+        guard self != .lf else { return lfText }
+        // Scalar by scalar, so a combining mark after a line ending cannot hide it. A bare
+        // LF is one line ending, and so is a CRLF that reached the buffer some other way
+        // (P2-21, P2-22): it becomes one terminator, not a CR and then a terminator. A lone
+        // CR is not this function's to judge and is copied.
+        var out = String.UnicodeScalarView()
+        var pendingCR = false
+        for scalar in lfText.unicodeScalars {
+            if scalar == "\n" {
+                out.append(contentsOf: terminator.unicodeScalars)
+                pendingCR = false
+                continue
+            }
+            if pendingCR { out.append("\r") }
+            pendingCR = scalar == "\r"
+            if !pendingCR { out.append(scalar) }
+        }
+        if pendingCR { out.append("\r") }
+        return String(out)
     }
 }
 

@@ -48,8 +48,8 @@ are the spec's.
 - A test that cannot be made to fail on `8432bf3` means the finding is not as read. Stop
   and report it; do not adjust the test until it fails.
 - The tests use the test host's own support folder, so the real session is never written.
-- The save check runs the detector on every BOM-less UTF-16 save: one more pass over the
-  file's bytes.
+- The save check runs the detector on every BOM-less UTF-16 save; its cost is linear in
+  the file's size.
 - The renamed labels appear in two toasts that print the encoding's name. They follow the
   model's names with no further change.
 - Review rounds that keep finding new P2s: the change is small and in model code, so stop
