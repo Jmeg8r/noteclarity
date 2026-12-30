@@ -85,7 +85,7 @@ final class EditorController: NSObject {
         tv.textStorage?.delegate = self
 
         suppressEditCallbacks = true
-        tv.string = LineEnding.normalizeToLF(initialText)
+        tv.string = initialText
         suppressEditCallbacks = false
         recomputeLineStarts()
 
@@ -113,7 +113,7 @@ final class EditorController: NSObject {
     /// Non-undoable full replacement for initial load / session restore.
     func setTextProgrammatic(_ s: String) {
         suppressEditCallbacks = true
-        textView.string = LineEnding.normalizeToLF(s)
+        textView.string = s
         suppressEditCallbacks = false
         textView.undoManager?.removeAllActions()
         generation += 1
@@ -129,65 +129,11 @@ final class EditorController: NSObject {
 
     /// Undoable replacement routed through the standard NSTextView change pipeline.
     func replaceRangeUndoable(_ range: NSRange, with s: String) {
-        replace(range, with: s, exactly: true)
-    }
-
-    /// The app's own writes of the text view's text are the three in this file, and each
-    /// converts its text. `CodeTextView` converts typed text, an input method's text and
-    /// plain text from a pasteboard. AppKit has other ways in, so the buffer can still hold
-    /// a carriage return; `AppState.write` converts the text again at the save.
-    private func replace(_ range: NSRange, with text: String, exactly: Bool) {
-        // One undo step, also when the buffer had to be converted first.
-        let undo = textView.undoManager
-        undo?.beginUndoGrouping()
-        defer { undo?.endUndoGrouping() }
-        var range = range
-        if let before = convertCarriageReturnsInBuffer() {
-            let start = LineEnding.offsetAfterNormalizing(range.location, in: before)
-            let end = LineEnding.offsetAfterNormalizing(range.location + min(range.length, Int.max - range.location), in: before)
-            range = NSRange(location: start, length: end - start)
-        }
-        write(range, LineEnding.normalizeToLF(text), exactly: exactly)
-    }
-
-    private var isConvertingBuffer = false
-
-    /// Called after the whole buffer was converted, with the text as it was, so positions
-    /// kept outside the editor can move to the same text.
-    var onBufferConverted: ((String) -> Void)?
-
-    /// Converts a buffer that holds a carriage return, as one undoable change, and moves
-    /// the selection and the bookmarks to the same text. Returns the text as it was, or
-    /// nil when nothing was converted: no carriage return, an input method's text in
-    /// progress, or a change the text view refused.
-    ///
-    /// The app's own edits call this first. Converting a piece of text beside unconverted
-    /// text can join two line endings into one or split one into two.
-    @discardableResult
-    func convertCarriageReturnsInBuffer() -> String? {
-        let before = text
-        guard CodeTextView.holdsCarriageReturn(before), !textView.hasMarkedText() else { return nil }
-        let selection = textView.selectedRange()
-        let bookmarks = document.lineMarkers.bookmarks
-        isConvertingBuffer = true
-        write(NSRange(location: 0, length: utf16Length), LineEnding.normalizeToLF(before), exactly: false)
-        isConvertingBuffer = false
-        guard !CodeTextView.holdsCarriageReturn(text) else { return nil }
-        let numbers = LineEnding.lineNumbersAfterNormalizing(before)
-        document.lineMarkers.bookmarks = Set(bookmarks.compactMap { numbers.indices.contains($0) ? numbers[$0] : nil })
-        let start = LineEnding.offsetAfterNormalizing(selection.location, in: before)
-        let end = LineEnding.offsetAfterNormalizing(selection.location + selection.length, in: before)
-        textView.setSelectedRange(NSRange(location: start, length: end - start))
-        onBufferConverted?(before)
-        return before
-    }
-
-    private func write(_ range: NSRange, _ s: String, exactly: Bool) {
         // Not NSIntersectionRange: it turns an empty range at the end into {0, 0}.
         let start = min(range.location, utf16Length)
         let clamped = NSRange(location: start, length: min(range.length, utf16Length - start))
         guard textView.shouldChangeText(in: clamped, replacementString: s) else { return }
-        isReplacingExactly = exactly
+        isReplacingExactly = true
         textView.textStorage?.replaceCharacters(in: clamped, with: s)
         isReplacingExactly = false
         textView.didChangeText()
@@ -408,8 +354,7 @@ extension EditorController: NSTextViewDelegate, NSTextStorageDelegate {
                      changeInLength delta: Int) {
         guard editedMask.contains(.editedCharacters) else { return }
         generation += 1
-        // A whole-buffer conversion reports through onBufferConverted, with the old text.
-        if !isConvertingBuffer { onTextReplaced?(editedRange, delta, isReplacingExactly) }
+        onTextReplaced?(editedRange, delta, isReplacingExactly)
         // Captured synchronously: the flag is only true for the duration of a
         // programmatic set, but the reaction below runs on the next runloop turn.
         let suppressed = suppressEditCallbacks

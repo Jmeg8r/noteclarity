@@ -143,20 +143,8 @@ extension AppState {
         findState.message = "\(matches.count) match\(matches.count == 1 ? "" : "es") selected"
     }
 
-    /// A replacement works on a buffer without carriage returns: one that holds any is
-    /// converted first. False when that was not possible (an input method's text is in
-    /// progress); the replacement is then not made.
-    private func bufferIsConverted(_ c: EditorController) -> Bool {
-        c.convertCarriageReturnsInBuffer()
-        guard !CodeTextView.holdsCarriageReturn(c.text) else {
-            NSSound.beep()
-            return false
-        }
-        return true
-    }
-
     func replaceCurrent() {
-        guard let c = activeController, bufferIsConverted(c) else { return }
+        guard let c = activeController else { return }
         guard let (regex, matches, _) = allMatches() else { return }
         let sel = c.textView.selectedRange()
         if let m = matches.first(where: { $0.range == sel }) {
@@ -168,7 +156,7 @@ extension AppState {
     }
 
     func replaceAll() {
-        guard let c = activeController, bufferIsConverted(c) else { return }
+        guard let c = activeController else { return }
         guard let (regex, matches, scope) = allMatches() else { return }
         guard !matches.isEmpty else {
             findState.message = "No matches"
@@ -193,11 +181,8 @@ extension AppState {
     private func replacementText(for match: NSTextCheckingResult,
                                  regex: NSRegularExpression,
                                  in text: String) -> String {
-        // Converted here, not only where the editor takes it: the caret and the scope after
-        // a replacement are counted from this text.
-        guard findState.options.useRegex else { return LineEnding.normalizeToLF(findState.replacement) }
+        guard findState.options.useRegex else { return findState.replacement }
         // Template form supports $1…$n capture references.
-        return LineEnding.normalizeToLF(
-            regex.replacementString(for: match, in: text, offset: 0, template: findState.replacement))
+        return regex.replacementString(for: match, in: text, offset: 0, template: findState.replacement)
     }
 }

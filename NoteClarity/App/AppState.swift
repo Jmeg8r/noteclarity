@@ -188,13 +188,6 @@ final class AppState: ObservableObject {
                   let scope = self.findState.scopeRange else { return }
             self.findState.scopeRange = SearchEngine.adjustScope(scope, editedRange: range, delta: delta, isExact: isExact)
         }
-        c.onBufferConverted = { [weak self, weak document] before in
-            guard let self, let document, document.id == self.activeID,
-                  let scope = self.findState.scopeRange else { return }
-            let start = LineEnding.offsetAfterNormalizing(scope.location, in: before)
-            let end = LineEnding.offsetAfterNormalizing(scope.location + scope.length, in: before)
-            self.findState.scopeRange = NSRange(location: start, length: end - start)
-        }
         c.onSelectionChange = { [weak self, weak document] in
             guard let self, let document, document.id == self.activeID else { return }
             self.selectionChanged()
@@ -631,8 +624,10 @@ final class AppState: ObservableObject {
         if document.hasMixedLineEndings {
             guard confirmMixedEndingsSave(document) else { return false }
         }
-        // The buffer is converted here as well as on entry: AppKit has ways to insert text
-        // that pass none of the editor's conversions, and no stray CR may reach the file.
+        // Text can reach the buffer with a CRLF or a lone CR in it (a replacement, typed
+        // input, AppKit's own entry points). The whole text is converted once, here, so the
+        // file holds only the document's line ending: the same lines the old code gave after
+        // saving the buffer as it was and opening the file again.
         let serialized = document.lineEnding.serialize(LineEnding.normalizeToLF(document.currentText))
         var encoded = document.encoding.encodeExact(serialized)
         // Without a mark nothing in the file says it is UTF-16, so the next read
@@ -1322,7 +1317,7 @@ final class AppState: ObservableObject {
                 if entry.language != nil { document.languageIsManual = true }
                 document.pendingCursor = entry.cursor
                 document.lineMarkers.bookmarks = Set(entry.bookmarks ?? [])
-                // A draft from an earlier build can hold a carriage return. Its text was
+                // A draft can hold a carriage return, as the buffer can. Its text was
                 // converted above, so its positions move to the same text. A bookmark on a
                 // line the draft does not have points at nothing and is dropped.
                 if let draft = draftText, draft.utf16.contains(0x0D) {
