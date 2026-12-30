@@ -29,6 +29,10 @@ against these bullets, read from `main`'s copy of this file.
 - **Opening and saving a file never loses bytes silently.** A decode counts as clean only
   if re-encoding gives identical bytes; otherwise the file takes a lossless path (Latin-1)
   or the loss is reported. The NUL-parity UTF-16 check runs before the strict UTF-8 check.
+- **"Is this the same file" is not answered by path strings alone.** File matching uses
+  resolved paths and device and inode (`FileIdentity`, `FileSaver.swift`), and the identity
+  a document recorded where it has one. Path strings alone miss hard links, symlinks and a
+  file moved while open.
 - **Plugin grants are bound to the plugin's code.** A grant is stored with the SHA-256
   digest of `plugin.json` and `main.js`; when those bytes change the plugin is disabled
   until granted again. One exception: when the app itself updates an unedited bundled
@@ -69,3 +73,12 @@ against these bullets, read from `main`'s copy of this file.
 - **GitHub backstop.** The forge push-mirrors `main` to GitHub, where
   `.github/workflows/ci.yml` builds, tests and archive-dry-runs on `macos-15` after merge.
   Check that run at the merge SHA; it is a backstop, not a merge gate.
+
+## 5. Change records
+- **Each change lives in `docs/changes/<date>-<slug>/`.** Before reopening a case from a
+  merged change, read what that change promised: `spec.md`'s "What is promised, and what is
+  not" section where it has one (`2026-12-23-p2-data-integrity`, `2026-12-23-p2-plugin-install`),
+  otherwise the intent's "Out of scope". A case explicitly listed as not promised or out of
+  scope is not a defect of that change.
+- **Review findings are in `docs/reviews/`.** `2026-12-22-adversarial-review.md` records
+  the findings, later fixes and what stays open; start there, not from a chat summary.

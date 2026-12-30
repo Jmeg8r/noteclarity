@@ -5,7 +5,7 @@ track: T2
 intent: ./intent.md
 spec: ./spec.md
 accepted_by: claude
-linear: pending
+linear: APPS-86
 ---
 # Plan: close the two P1 panel leaks
 

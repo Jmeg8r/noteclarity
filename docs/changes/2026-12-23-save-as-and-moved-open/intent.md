@@ -4,7 +4,7 @@ status: accepted
 track: T1
 author: james
 accepted_by: claude
-linear: pending
+linear: APPS-89
 source: conversation
 build: pending
 risk: high

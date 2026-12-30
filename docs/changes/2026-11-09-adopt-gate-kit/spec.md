@@ -4,7 +4,7 @@ status: accepted
 track: T3
 intent: ./intent.md
 accepted_by: james (2026-11-09)
-linear: pending
+linear: APPS-85
 skills_in_force: []      # no UI change; security review is the adversarial panel + Codex
 sovereign_forge_sha: a5f5ff0
 template_sha: 9ff77bd    # divtrack forge origin/main
