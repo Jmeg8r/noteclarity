@@ -293,7 +293,7 @@ final class EditorController: NSObject {
         var starts = [0]
         var search = NSRange(location: 0, length: ns.length)
         while true {
-            let r = ns.range(of: "\n", options: [], range: search)
+            let r = ns.range(of: "\n", options: .literal, range: search)
             if r.location == NSNotFound { break }
             starts.append(r.location + 1)
             search = NSRange(location: r.location + 1, length: ns.length - r.location - 1)
@@ -391,7 +391,7 @@ extension EditorController: NSTextViewDelegate, NSTextStorageDelegate {
         var count = 0
         var search = range
         while true {
-            let r = ns.range(of: "\n", options: [], range: search)
+            let r = ns.range(of: "\n", options: .literal, range: search)
             if r.location == NSNotFound { break }
             count += 1
             let next = r.location + 1

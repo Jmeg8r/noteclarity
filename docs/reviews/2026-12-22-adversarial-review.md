@@ -193,10 +193,14 @@ then enables it and stores a grant.
 Older than PR 28 and outside it. Read by Codex, not reproduced. Line numbers are from PR 28
 while it was in review (commits `009457c` to `37cae44`) and have moved since.
 
-- **P2-06 Plugins can put carriage returns into the editor.** Text from a plugin is inserted
+- **P2-06 (fixed by PR 33) Plugins can put carriage returns into the editor.** The three plugin
+  writes now convert their text to LF first. As found: text from a plugin is inserted
   without converting its line endings (`PluginInstance.swift:259-264`, `:276-284`, `:304-315`), so
   an LF file can be saved with stray CR characters.
-- **P2-07 A UTF-16 file without a byte-order mark gains one on save**, even with no edits
+- **P2-07 (fixed by PR 33) A UTF-16 file without a byte-order mark gains one on save**, even
+  with no edits. Such a file now has its own encoding value and is saved without a mark,
+  unless its bytes would then not be read back as the same encoding; then the mark is kept
+  and a message in the main window says so while one is open (P2-24). As found:
   (`TextModel.swift:77-93`, `:135-140`). Codex gave this no severity; P2 is my grading.
 - **P3-11 "Saved with unrepresentable characters replaced" appears before the write**
   (`AppState.swift:520-522`), so a failed save can show both messages. Severity also mine.
@@ -266,6 +270,42 @@ its own questions is on screen.
 - **P2-20 The timed session backup can record a Save As's provisional binding.** If it runs
   while the mixed-endings question is open and the save is then cancelled, the backup keeps
   the cancelled destination until the next session save (`AppState.swift`, `saveSession`).
+
+## Added on 2026-12-30, reported by Codex on PR 33
+
+Older than PR 33 and outside it. Read by Codex, not reproduced.
+
+- **P2-21 Find and Replace can put carriage returns into the editor.** A literal replacement
+  or a regex template is inserted as typed (`Search.swift`, replace and replace all).
+- **P2-22 Text inserted directly into the editor is not converted to LF.** Only the paste
+  override converts it (`CodeTextView.swift`, `insertText`).
+
+Accepted as limits of PR 33, not fixed (James, 2026-12-30). Codex round 5 graded both P2.
+The first was measured by Codex in rounds 5 and 6 on the normalizing and line-start code
+of both commits, in memory; the second was read from the window lifecycle. Neither was
+reproduced in a running app.
+
+- **P2-23 Positions saved by an earlier build can be restored off.** In a file where a line
+  ending is directly followed by a character the old comparison joined to it (a combining
+  mark; also U+200C and U+1F3FF in Codex's tests; the list is not known to be complete).
+  Clean LF or CR file: a bookmark lands one line early. Clean CRLF file: the cursor lands
+  one UTF-16 unit late. Unsaved draft of a CRLF file from the old build: a bookmark lands
+  one line early. The shift adds up, one for each such ending before the position, and the
+  next session save keeps the landed position. PR 33 corrected the line count and does
+  not translate old positions (spec C11).
+- **P2-24 No message when a BOM-less UTF-16 file gains a mark during quit.** The message
+  is a toast in the main window; a save chosen in the quit question after the last window
+  closed has no window to show it. The file is written correctly (spec C10).
+
+Open, reported by Codex round 6 on PR 33, calculated in memory and not reproduced in a
+running app:
+
+- **P2-25 A draft whose text holds a carriage return can reopen with a shifted bookmark or
+  cursor.** Draft restore normalizes the text again (`AppState.swift`, `restoreSession`)
+  and applies the saved positions unchanged. A CR can only be in the buffer through
+  P2-21 or P2-22. Before PR 33 a CR directly before a combining mark survived that second
+  pass, so the positions still fitted; now it becomes an LF (a bookmark below it lands
+  one line early) and a CRLF there loses a unit (the cursor lands one unit late).
 
 ## Found in the old checkout, already fixed on `main`
 

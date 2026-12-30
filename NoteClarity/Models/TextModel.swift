@@ -3,7 +3,43 @@ import Foundation
 // MARK: - File encoding
 
 enum FileEncoding: String, Codable, CaseIterable, Identifiable {
-    case utf8, utf8bom, utf16le, utf16be, latin1
+    /// `utf16le` and `utf16be` write a byte-order mark; the `NoBOM` cases do not.
+    /// The stored values are in sessions and settings, so they never change meaning.
+    case utf8, utf8bom, utf16le, utf16leNoBOM, utf16be, utf16beNoBOM, latin1
+
+    /// What a new file can default to: a file with no bytes yet has no mark to keep.
+    static let forNewFiles: [FileEncoding] = [.utf8, .utf8bom, .utf16le, .utf16be, .latin1]
+
+    /// The same byte order written with a mark; every other case is itself.
+    var marked: FileEncoding {
+        switch self {
+        case .utf16leNoBOM: return .utf16le
+        case .utf16beNoBOM: return .utf16be
+        default: return self
+        }
+    }
+
+    /// How a session entry stores this encoding: one of the values builds before the
+    /// BOM-less cases know, plus a key those builds ignore.
+    var sessionForm: (encoding: FileEncoding, noBOM: Bool?) {
+        marked == self ? (self, nil) : (marked, true)
+    }
+
+    init(sessionEncoding encoding: FileEncoding, noBOM: Bool?) {
+        switch (encoding, noBOM) {
+        case (.utf16le, true): self = .utf16leNoBOM
+        case (.utf16be, true): self = .utf16beNoBOM
+        default: self = encoding
+        }
+    }
+
+    /// For a BOM-less UTF-16 case: whether `data`, written by it, would be read back as
+    /// the same case. Nothing in such bytes says what they are, and `decode` needs enough
+    /// zero bytes to tell; empty data reads as UTF-8. Every other case answers true
+    /// without looking, because only these two are checked before a save (R9).
+    func isRecognised(in data: Data) -> Bool {
+        marked == self || FileEncoding.decode(data).encoding == self
+    }
 
     var id: String { rawValue }
 
@@ -11,8 +47,10 @@ enum FileEncoding: String, Codable, CaseIterable, Identifiable {
         switch self {
         case .utf8: return "UTF-8"
         case .utf8bom: return "UTF-8 BOM"
-        case .utf16le: return "UTF-16 LE"
-        case .utf16be: return "UTF-16 BE"
+        case .utf16le: return "UTF-16 LE BOM"
+        case .utf16leNoBOM: return "UTF-16 LE (no BOM)"
+        case .utf16be: return "UTF-16 BE BOM"
+        case .utf16beNoBOM: return "UTF-16 BE (no BOM)"
         case .latin1: return "ISO-8859-1"
         }
     }
@@ -83,12 +121,12 @@ enum FileEncoding: String, Codable, CaseIterable, Identifiable {
             let quarter = max(1, sample.count / 4)
             if oddZeros >= quarter, let s = String(data: data, encoding: .utf16LittleEndian),
                s.data(using: .utf16LittleEndian) == data {
-                return DecodedFile(text: s, encoding: .utf16le,
+                return DecodedFile(text: s, encoding: .utf16leNoBOM,
                                    hadDecodingErrors: false, looksBinary: false)
             }
             if evenZeros >= quarter, let s = String(data: data, encoding: .utf16BigEndian),
                s.data(using: .utf16BigEndian) == data {
-                return DecodedFile(text: s, encoding: .utf16be,
+                return DecodedFile(text: s, encoding: .utf16beNoBOM,
                                    hadDecodingErrors: false, looksBinary: false)
             }
         }
@@ -124,7 +162,7 @@ enum FileEncoding: String, Codable, CaseIterable, Identifiable {
     }
 
     /// Exact encoding or nil — this layer is never silently lossy (P1-04).
-    /// The BOM is prepended where the encoding requires one; the LE/BE
+    /// The BOM is prepended for the encodings that carry one; the LE/BE
     /// Foundation encodings do not emit a BOM on their own.
     func encodeExact(_ string: String) -> Data? {
         switch self {
@@ -135,9 +173,13 @@ enum FileEncoding: String, Codable, CaseIterable, Identifiable {
         case .utf16le:
             guard let body = string.data(using: .utf16LittleEndian) else { return nil }
             return Data([0xFF, 0xFE]) + body
+        case .utf16leNoBOM:
+            return string.data(using: .utf16LittleEndian)
         case .utf16be:
             guard let body = string.data(using: .utf16BigEndian) else { return nil }
             return Data([0xFE, 0xFF]) + body
+        case .utf16beNoBOM:
+            return string.data(using: .utf16BigEndian)
         case .latin1:
             return string.data(using: .isoLatin1, allowLossyConversion: false)
         }
@@ -219,12 +261,32 @@ enum LineEnding: String, Codable, CaseIterable, Identifiable {
 
     /// The editor buffer always holds LF internally; the ending is applied at save time.
     static func normalizeToLF(_ text: String) -> String {
-        text.replacingOccurrences(of: "\r\n", with: "\n")
-            .replacingOccurrences(of: "\r", with: "\n")
+        // Literal: the default comparison treats a line ending followed by a combining
+        // mark as one unit and skips it, which leaves a CR or doubles a newline.
+        text.replacingOccurrences(of: "\r\n", with: "\n", options: .literal)
+            .replacingOccurrences(of: "\r", with: "\n", options: .literal)
     }
 
     func serialize(_ lfText: String) -> String {
-        self == .lf ? lfText : lfText.replacingOccurrences(of: "\n", with: terminator)
+        guard self != .lf else { return lfText }
+        // Scalar by scalar, so a combining mark after a line ending cannot hide it. A bare
+        // LF is one line ending, and so is a CRLF that reached the buffer some other way
+        // (P2-21, P2-22): it becomes one terminator, not a CR and then a terminator. A lone
+        // CR is not this function's to judge and is copied.
+        var out = String.UnicodeScalarView()
+        var pendingCR = false
+        for scalar in lfText.unicodeScalars {
+            if scalar == "\n" {
+                out.append(contentsOf: terminator.unicodeScalars)
+                pendingCR = false
+                continue
+            }
+            if pendingCR { out.append("\r") }
+            pendingCR = scalar == "\r"
+            if !pendingCR { out.append(scalar) }
+        }
+        if pendingCR { out.append("\r") }
+        return String(out)
     }
 }
 

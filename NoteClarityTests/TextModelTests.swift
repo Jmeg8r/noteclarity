@@ -38,17 +38,43 @@ final class TextModelTests: XCTestCase {
         // next save silently converts it.
         let le = FileEncoding.decode("hello".data(using: .utf16LittleEndian)!)
         XCTAssertEqual(le.text, "hello")
-        XCTAssertEqual(le.encoding, .utf16le)
+        XCTAssertEqual(le.encoding, .utf16leNoBOM)
         XCTAssertFalse(le.looksBinary)
         let be = FileEncoding.decode("hello".data(using: .utf16BigEndian)!)
         XCTAssertEqual(be.text, "hello")
-        XCTAssertEqual(be.encoding, .utf16be)
+        XCTAssertEqual(be.encoding, .utf16beNoBOM)
+    }
+
+    func testSerializeExpandsEveryBareLFAndLeavesAnExistingCRLFAlone() {
+        func units(_ text: String) -> [UInt16] { Array(text.utf16) }
+        // A bare LF becomes the terminator, also straight before a combining mark.
+        XCTAssertEqual(units(LineEnding.crlf.serialize("a\nb")), [97, 13, 10, 98])
+        XCTAssertEqual(units(LineEnding.crlf.serialize("x\n\u{301}y")), [120, 13, 10, 769, 121])
+        XCTAssertEqual(units(LineEnding.cr.serialize("x\n\u{301}y")), [120, 13, 769, 121])
+        // A CRLF already in the text is one line ending: one terminator, never a doubled CR.
+        XCTAssertEqual(units(LineEnding.crlf.serialize("x\r\n\u{301}y")), [120, 13, 10, 769, 121])
+        XCTAssertEqual(units(LineEnding.cr.serialize("x\r\n\u{301}y")), [120, 13, 769, 121])
+        XCTAssertEqual(units(LineEnding.crlf.serialize("a\r\nb")), [97, 13, 10, 98])
+        XCTAssertEqual(units(LineEnding.cr.serialize("a\r\nb\nc")), [97, 13, 98, 13, 99])
+        // A lone CR is copied, at the end too; LF output changes nothing.
+        XCTAssertEqual(units(LineEnding.crlf.serialize("a\rb\r")), [97, 13, 98, 13])
+        XCTAssertEqual(units(LineEnding.lf.serialize("a\r\nb\nc")), units("a\r\nb\nc"))
+    }
+
+    func testNormalizeToLFSeesALineEndingBeforeACombiningMark() {
+        XCTAssertEqual(Array(LineEnding.normalizeToLF("x\r\n\u{301}y").utf16), [120, 10, 769, 121])
+        XCTAssertEqual(Array(LineEnding.normalizeToLF("x\r\u{301}y").utf16), [120, 10, 769, 121])
+    }
+
+    func testNewFileEncodingsAreTheFiveExistingOnes() {
+        XCTAssertEqual(FileEncoding.forNewFiles.map(\.rawValue), ["utf8", "utf8bom", "utf16le", "utf16be", "latin1"])
+        XCTAssertEqual(Set(FileEncoding.allCases).subtracting(FileEncoding.forNewFiles), [.utf16leNoBOM, .utf16beNoBOM])
     }
 
     func testBOMlessUTF16NonASCIIDetected() {
         let decoded = FileEncoding.decode("héllo wörld".data(using: .utf16LittleEndian)!)
         XCTAssertEqual(decoded.text, "héllo wörld")
-        XCTAssertEqual(decoded.encoding, .utf16le)
+        XCTAssertEqual(decoded.encoding, .utf16leNoBOM)
     }
 
     func testLatin1Fallback() {

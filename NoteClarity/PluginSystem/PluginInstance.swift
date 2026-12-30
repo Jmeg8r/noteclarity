@@ -259,7 +259,7 @@ final class PluginInstance {
         let setText: @convention(block) (String) -> Void = { [weak self] text in
             guard let self else { return }
             guard self.has(.editorWrite) else { self.deny(.editorWrite); return }
-            self.editor?.replaceAllUndoable(text)
+            self.editor?.replaceAllUndoable(LineEnding.normalizeToLF(text))
         }
         set(editorAPI, "setText", setText)
 
@@ -278,8 +278,10 @@ final class PluginInstance {
             guard self.has(.editorWrite) else { self.deny(.editorWrite); return }
             guard let ed = self.editor else { return }
             let sel = ed.textView.selectedRange()
-            ed.replaceRangeUndoable(sel, with: text)
-            ed.jump(to: sel.location + (text as NSString).length)
+            // The buffer holds LF only; the caret follows the text as inserted.
+            let inserted = LineEnding.normalizeToLF(text)
+            ed.replaceRangeUndoable(sel, with: inserted)
+            ed.jump(to: sel.location + (inserted as NSString).length)
         }
         set(editorAPI, "replaceSelection", replaceSelection)
 
@@ -310,7 +312,7 @@ final class PluginInstance {
             }
             guard let ed = self.editor else { return }
             let loc = max(0, min(position, ed.utf16Length))
-            ed.replaceRangeUndoable(NSRange(location: loc, length: 0), with: text)
+            ed.replaceRangeUndoable(NSRange(location: loc, length: 0), with: LineEnding.normalizeToLF(text))
         }
         set(editorAPI, "insertAt", insertAt)
 
