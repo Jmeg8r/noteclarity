@@ -267,6 +267,36 @@ enum LineEnding: String, Codable, CaseIterable, Identifiable {
             .replacingOccurrences(of: "\r", with: "\n", options: .literal)
     }
 
+    /// Where a UTF-16 offset in `text` is once `normalizeToLF` has run over it: every CRLF
+    /// before it has lost one unit.
+    static func offsetAfterNormalizing(_ offset: Int, in text: String) -> Int {
+        let units = Array(text.utf16)
+        let end = max(0, min(offset, units.count))
+        var removed = 0
+        for index in 0..<end where units[index] == 0x0D && index + 1 < units.count && units[index + 1] == 0x0A {
+            removed += 1
+        }
+        return end - removed
+    }
+
+    /// The number a line of `text`, counted on LF alone, has once `normalizeToLF` has run
+    /// over it: every lone CR above it has become a line ending too. A line past the end
+    /// moves by as much as the last one.
+    static func lineAfterNormalizing(_ line: Int, in text: String) -> Int {
+        let units = Array(text.utf16)
+        var before = 0, after = 0
+        for (index, unit) in units.enumerated() {
+            if before == line { break }
+            if unit == 0x0A {
+                before += 1
+                after += 1
+            } else if unit == 0x0D, !(index + 1 < units.count && units[index + 1] == 0x0A) {
+                after += 1
+            }
+        }
+        return max(0, line + after - before)
+    }
+
     func serialize(_ lfText: String) -> String {
         guard self != .lf else { return lfText }
         // Scalar by scalar, so a combining mark after a line ending cannot hide it. A bare

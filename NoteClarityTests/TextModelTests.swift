@@ -226,4 +226,16 @@ final class TextModelTests: XCTestCase {
         XCTAssertEqual(LineIndex.of(11, in: starts), 2)
         XCTAssertEqual(LineIndex.of(100, in: starts), 3)
     }
+
+    func testPositionsFollowTheirTextWhenLineEndingsAreConverted() {
+        // a CR LF U+0301 b CR c LF f: line starts on LF alone are [0, 3, 8].
+        let text = "a\r\n\u{0301}b\rc\nf"
+        XCTAssertEqual(Array(LineEnding.normalizeToLF(text).utf16), Array("a\n\u{0301}b\nc\nf".utf16))
+        XCTAssertEqual([0, 1, 2, 3, 5, 6, 8, 9, 99].map { LineEnding.offsetAfterNormalizing($0, in: text) },
+                       [0, 1, 1, 2, 4, 5, 7, 8, 8])
+        XCTAssertEqual(LineEnding.offsetAfterNormalizing(-4, in: text), 0)
+        XCTAssertEqual([0, 1, 2, 3, 7].map { LineEnding.lineAfterNormalizing($0, in: text) }, [0, 1, 3, 4, 8])
+        XCTAssertEqual(LineEnding.lineAfterNormalizing(2, in: "x\ny\nz"), 2)
+        XCTAssertEqual(LineEnding.offsetAfterNormalizing(3, in: "x\ny\nz"), 3)
+    }
 }
