@@ -60,6 +60,10 @@ No save writes a carriage return that is not the document's own line ending, wha
 it in the buffer. The whole text is converted once, when the file is saved, and every
 line ending in the buffer is kept as one line ending in the file.
 
+One exception: when the text holds a NUL, converting can change which encoding the
+file's bytes are detected as on the next read. Such a text is saved as it is in the
+buffer, as before this change (Codex round 5 on PR 34).
+
 A draft restores with its bookmarks and cursor on the text they were saved on, whether or
 not it holds a carriage return.
 
@@ -80,7 +84,9 @@ lone one is a line break on screen that the line count does not see, as on `main
 - Overwrite mode and the autocomplete popup behave as they do now.
 - The session file's format does not change; the build in `/Applications` must still read
   a session this build writes (PR 33, spec C2).
-- Each new test is seen failing on `e64f8c1` first.
+- Each new regression test that uses existing API is seen failing at an assertion about
+  behaviour on `e64f8c1` first. Controls pass there. Tests of API this change adds are
+  added with that API.
 
 ## Out of scope
 - Positions saved by builds before PR 33 (findings P2-23, an accepted limit).

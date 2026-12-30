@@ -18,23 +18,26 @@ final class StrayCarriageReturnTests: XCTestCase {
     private struct Prerequisite: Error, CustomStringConvertible { let description: String }
 
     override func setUpWithError() throws {
-        folder = FileManager.default.temporaryDirectory
-            .appendingPathComponent("nc-straycr-\(UUID().uuidString)").resolvingSymlinksInPath()
+        // Resolved first and appended as a directory, so it compares equal to the parent
+        // that `isInFolder` computes from a document's URL.
+        folder = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
+            .appendingPathComponent("nc-straycr-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let find = app.findState
         originalFind = (find.query, find.replacement, find.options, find.scopeRange)
     }
 
     override func tearDownWithError() throws {
+        for document in app.documents where isInFolder(document.url) {
+            document.isDirty = false
+            app.requestClose(document)
+        }
+        // After the tabs are closed: activating another tab clears the selection scope.
         let find = app.findState
         find.query = originalFind.query
         find.replacement = originalFind.replacement
         find.options = originalFind.options
         find.scopeRange = originalFind.scope
-        for document in app.documents where isInFolder(document.url) {
-            document.isDirty = false
-            app.requestClose(document)
-        }
         try FileManager.default.removeItem(at: folder)
     }
 
@@ -75,11 +78,6 @@ final class StrayCarriageReturnTests: XCTestCase {
         }
         try need(units(controller.text) == units(LineEnding.normalizeToLF(text)), "\(name) did not open with the test's text")
         return controller
-    }
-
-    /// The text arrived, whatever its line endings: the letters are all there, in order.
-    private func arrived(_ letters: String, in controller: EditorController) -> Bool {
-        controller.text.filter { $0.isLetter || $0.isNumber } == letters
     }
 
     private func find(_ query: String, replace replacement: String, regex: Bool = false, scope: NSRange? = nil) {
@@ -173,7 +171,7 @@ final class StrayCarriageReturnTests: XCTestCase {
             find("two", replace: "x\r\ny\rz")
             controller.textView.setSelectedRange(NSRange(location: 4, length: 3))
             app.replaceCurrent()
-            try need(arrived("onexyzone", in: controller), "Replace did not put the replacement in the buffer")
+            try need(units(controller.text) == units("one x\r\ny\rz one\n"), "Replace did not put the replacement in the buffer as typed")
         }
         expect(replaced, Array("one x\ny\nz one\n".utf8), "a replacement's line endings are saved as the document's")
 
@@ -182,7 +180,7 @@ final class StrayCarriageReturnTests: XCTestCase {
         let inserted = try saved("inserted.txt", onDisk: "x\n") { controller in
             try fill(controller, "a\rb")
             controller.textView.insertText("\r\nX", replacementRange: NSRange(location: 2, length: 0))
-            try need(arrived("aXb", in: controller), "insertText did not insert the text")
+            try need(units(controller.text) == units("a\r\r\nXb"), "insertText did not insert the text as given")
         }
         expect(inserted, Array("a\n\nXb".utf8), "inserted line endings are saved as the document's, each one kept")
     }

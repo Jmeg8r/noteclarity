@@ -16,9 +16,14 @@ This is the third design of this change. The first two are under Deviations.
 1. **The save converts the whole text (James, 2026-12-30: "Guard the save").**
    `AppState.write` converts the buffer's text to LF before the document's line ending is
    applied. One conversion of the whole text, so nothing beside it is left unconverted:
-   every CRLF and every lone CR in the buffer is one line ending in the file. These are
-   the same lines the old code gave after saving the buffer as it was and opening the
-   file again. This replaces, for saves, PR 33's rule that a lone CR in the buffer is
+   every CRLF and every lone CR in the buffer is one line ending in the file. The
+   conversion is `LineEnding.textForSave`, a function without side effects. Its one
+   exception (Codex round 5): the UTF-16 detection counts NUL bytes by position, and
+   converting changes the number of bytes, so for a text with a NUL the converted bytes
+   can be detected as another encoding than the unconverted ones. When the two are
+   detected differently, the buffer is serialized as it is, which is what a save wrote
+   before this change. Not checked: a text that cannot be encoded exactly, where the
+   user is asked what to do. This replaces, for saves, PR 33's rule that a lone CR in the buffer is
    copied; `LineEnding.serialize` itself is unchanged.
 2. **A draft keeps its positions (James, 2026-12-30: "Move the positions").**
    `restoreSession` converts a draft's text as before. When the draft held a carriage
@@ -39,9 +44,10 @@ This is the third design of this change. The first two are under Deviations.
   and two controls. It uses only API that exists on `e64f8c1`, so `check-red.sh` can run
   it against that commit.
 - `NoteClarityTests/TextModelTests.swift`: one test of the two functions that move a
-  position, added with the fix because it names new API.
+  position and one of `textForSave`, added with the fix because they name new API.
 - `NoteClarity/App/AppState.swift`: decision 1 in `write`, decision 2 in `restoreSession`.
-- `NoteClarity/Models/TextModel.swift`: the two functions of decision 2.
+- `NoteClarity/Models/TextModel.swift`: `textForSave` (decision 1) and the two functions of
+  decision 2.
 - `README.md`: the line-endings row and the architecture note say what the buffer holds.
 - `docs/reviews/2026-12-22-adversarial-review.md`: P2-21 and P2-22 answered at the save,
   P2-25 fixed.
@@ -72,3 +78,6 @@ list (E5), P6 the three editor files are as on `main` (E6), P7 Codex (E7).
   position the app remembers. Only a conversion of the whole text at one boundary avoids
   that, which is what decisions 1 and 2 are.
 - The evals were reopened twice: for the save guard, and for this design.
+- Round 5 found that converting could make a UTF-8 file with a NUL be read back as
+  UTF-16. The save now goes through `textForSave` with the exception in decision 1; its
+  test is in `TextModelTests`, so the suite has 233 tests and no evals row changed.

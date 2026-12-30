@@ -297,6 +297,21 @@ enum LineEnding: String, Codable, CaseIterable, Identifiable {
         return numbers
     }
 
+    /// The text a save writes for `buffer`: every CRLF and every lone CR in it as this line
+    /// ending, by one conversion of the whole text.
+    ///
+    /// One exception. Converting changes the number of bytes, and the UTF-16 detection
+    /// counts NUL bytes by position, so for a text that holds a NUL the converted bytes can
+    /// be detected as another encoding than the unconverted ones. Then the buffer is
+    /// serialized as it is, which is what a save wrote before this function existed.
+    func textForSave(_ buffer: String, encoding: FileEncoding) -> String {
+        let converted = serialize(LineEnding.normalizeToLF(buffer))
+        guard buffer.utf16.contains(0x0D) else { return converted }
+        let asItIs = serialize(buffer)
+        guard let new = encoding.encodeExact(converted), let old = encoding.encodeExact(asItIs) else { return converted }
+        return FileEncoding.decode(new).encoding == FileEncoding.decode(old).encoding ? converted : asItIs
+    }
+
     func serialize(_ lfText: String) -> String {
         guard self != .lf else { return lfText }
         // Scalar by scalar, so a combining mark after a line ending cannot hide it. A bare

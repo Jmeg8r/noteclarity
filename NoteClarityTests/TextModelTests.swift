@@ -242,4 +242,24 @@ final class TextModelTests: XCTestCase {
         XCTAssertEqual(LineEnding.lineNumbersAfterNormalizing(""), [0])
         XCTAssertEqual(LineEnding.offsetAfterNormalizing(3, in: "x\ny\nz"), 3)
     }
+
+    func testTextForSaveConvertsUnlessTheEncodingWouldBeDetectedDifferently() {
+        XCTAssertEqual(Array(LineEnding.lf.textForSave("a\r\nb\rc\r\r\nd", encoding: .utf8).utf16), Array("a\nb\nc\n\nd".utf16))
+        XCTAssertEqual(Array(LineEnding.crlf.textForSave("a\r\nb\rc\nd", encoding: .utf8).utf16), Array("a\r\nb\r\nc\r\nd".utf16))
+        XCTAssertEqual(Array(LineEnding.cr.textForSave("a\r\nb\rc\nd", encoding: .utf8).utf16), Array("a\rb\rc\rd".utf16))
+        XCTAssertEqual(Array(LineEnding.crlf.textForSave("a\nb", encoding: .utf8).utf16), Array("a\r\nb".utf16))
+
+        // With a NUL after it, the converted text's bytes are detected as UTF-16 and the
+        // unconverted ones as UTF-8, so the text is written as it is.
+        let nul = "A\r\nB\u{0000}"
+        XCTAssertEqual(FileEncoding.decode(Data(nul.utf8)).encoding, .utf8)
+        XCTAssertNotEqual(FileEncoding.decode(Data("A\nB\u{0000}".utf8)).encoding, .utf8)
+        XCTAssertEqual(Array(LineEnding.lf.textForSave(nul, encoding: .utf8).utf16), Array(nul.utf16))
+        // A NUL alone is not the exception: in a longer text one NUL is too few for the
+        // UTF-16 detection either way, both forms are detected alike, and the text is converted.
+        let alike = "Hello\r\nworld\u{0000}"
+        XCTAssertEqual(FileEncoding.decode(Data(alike.utf8)).encoding, .utf8)
+        XCTAssertEqual(FileEncoding.decode(Data("Hello\nworld\u{0000}".utf8)).encoding, .utf8)
+        XCTAssertEqual(Array(LineEnding.lf.textForSave(alike, encoding: .utf8).utf16), Array("Hello\nworld\u{0000}".utf16))
+    }
 }

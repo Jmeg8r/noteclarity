@@ -626,9 +626,8 @@ final class AppState: ObservableObject {
         }
         // Text can reach the buffer with a CRLF or a lone CR in it (a replacement, typed
         // input, AppKit's own entry points). The whole text is converted once, here, so the
-        // file holds only the document's line ending: the same lines the old code gave after
-        // saving the buffer as it was and opening the file again.
-        let serialized = document.lineEnding.serialize(LineEnding.normalizeToLF(document.currentText))
+        // file holds only the document's line ending; `textForSave` has the one exception.
+        let serialized = document.lineEnding.textForSave(document.currentText, encoding: document.encoding)
         var encoded = document.encoding.encodeExact(serialized)
         // Without a mark nothing in the file says it is UTF-16, so the next read
         // has to recognise it. When it would not, the mark goes back on.
