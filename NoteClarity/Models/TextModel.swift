@@ -35,9 +35,9 @@ enum FileEncoding: String, Codable, CaseIterable, Identifiable {
 
     /// Whether `data`, written by this encoding, would be read back as this encoding.
     /// Only a BOM-less case can fail: nothing in its bytes says what they are, and
-    /// `decode` needs enough zero bytes to tell. Empty data has no encoding to mistake.
+    /// `decode` needs enough zero bytes to tell. Empty data fails too: it reads as UTF-8.
     func isRecognised(in data: Data) -> Bool {
-        marked == self || data.isEmpty || FileEncoding.decode(data).encoding == self
+        marked == self || FileEncoding.decode(data).encoding == self
     }
 
     var id: String { rawValue }
@@ -260,12 +260,14 @@ enum LineEnding: String, Codable, CaseIterable, Identifiable {
 
     /// The editor buffer always holds LF internally; the ending is applied at save time.
     static func normalizeToLF(_ text: String) -> String {
-        text.replacingOccurrences(of: "\r\n", with: "\n")
-            .replacingOccurrences(of: "\r", with: "\n")
+        // Literal: the default comparison treats a line ending followed by a combining
+        // mark as one unit and skips it, which leaves a CR or doubles a newline.
+        text.replacingOccurrences(of: "\r\n", with: "\n", options: .literal)
+            .replacingOccurrences(of: "\r", with: "\n", options: .literal)
     }
 
     func serialize(_ lfText: String) -> String {
-        self == .lf ? lfText : lfText.replacingOccurrences(of: "\n", with: terminator)
+        self == .lf ? lfText : lfText.replacingOccurrences(of: "\n", with: terminator, options: .literal)
     }
 }
 

@@ -629,8 +629,9 @@ final class AppState: ObservableObject {
         // Without a mark nothing in the file says it is UTF-16, so the next read
         // has to recognise it. When it would not, the mark goes back on.
         var gainsMark: FileEncoding?
-        if let bytes = encoded, !document.encoding.isRecognised(in: bytes) {
-            gainsMark = document.encoding.marked
+        let chosen = document.encoding
+        if let bytes = encoded, !chosen.isRecognised(in: bytes) {
+            gainsMark = chosen.marked
             encoded = gainsMark?.encodeExact(serialized)
         }
         if encoded == nil {
@@ -684,7 +685,7 @@ final class AppState: ObservableObject {
         document.fileWatcher?.resumeAfterOwnWrite()
         if let gainsMark {
             document.encoding = gainsMark
-            showToast("Saved as \(gainsMark.displayName): without a byte-order mark this text could not be recognised as UTF-16.")
+            showToast("Saved as \(gainsMark.displayName): without a byte-order mark this text would not be read back as \(chosen.displayName).")
         }
         if document.id == activeID { refreshStatus() }   // repaint orange bars green
         emitDocumentEvent(.documentSaved, document)
