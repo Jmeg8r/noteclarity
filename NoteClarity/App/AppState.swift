@@ -411,11 +411,15 @@ final class AppState: ObservableObject {
     }
 
     func requestClose(_ document: Document) {
+        requestClose(document, knownMissing: documentsKnownMissing())
+    }
+
+    private func requestClose(_ document: Document, knownMissing: Set<UUID>) {
         if document.isDirty {
             activate(document)
             switch askSaveBeforeClosing(document) {
             case .save:
-                guard save(document) else { return }
+                guard saveAfterQuestion(document, knownMissing: knownMissing) else { return }
             case .dontSave:
                 document.isDirty = false
             case .cancel:
@@ -430,9 +434,30 @@ final class AppState: ObservableObject {
     }
 
     func closeOthers(keeping document: Document) {
+        let knownMissing = documentsKnownMissing()
         for d in documents where d.id != document.id {
-            requestClose(d)
+            requestClose(d, knownMissing: knownMissing)
         }
+    }
+
+    /// The tabs already marked as having no file. Taken before the first question of a
+    /// close or quit: a mark set while a question is open is behind it, unseen.
+    private func documentsKnownMissing() -> Set<UUID> {
+        Set(documents.filter { $0.fileState == .missing }.map(\.id))
+    }
+
+    /// Saves after a close or quit question. A file that is gone without the user knowing
+    /// was probably moved or renamed, so its old name is not written again; the tab stays
+    /// open, marked, and the next save does recreate it.
+    private func saveAfterQuestion(_ document: Document, knownMissing: Set<UUID>) -> Bool {
+        if !knownMissing.contains(document.id),
+           let file = document.file ?? document.url.flatMap({ try? FileSaver.target(of: $0) }),
+           (try? FileStamp.of(file) == nil) == true {   // an error is left for the save to report
+            if document.fileState != .missing { handleExternalChange(document, .missing) }
+            showToast("“\(document.displayName)” is no longer at \(file.path), so nothing was saved. Save again to recreate it there, or use Save As.")
+            return false
+        }
+        return save(document)
     }
 
     private func forceClose(_ document: Document) {
@@ -1295,9 +1320,22 @@ final class AppState: ObservableObject {
                 if let document { draftEntries[document.id] = entry }
             } else if let path = entry.path {
                 let url = URL(fileURLWithPath: path)
-                guard let snapshot = try? TextFileReader.snapshot(url) else {
+                // The file the tab had, not the one its name leads to now. Sessions from
+                // before that was stored have only the name.
+                let own = entry.target.map { URL(fileURLWithPath: $0) }
+                guard let snapshot = try? TextFileReader.snapshot(own ?? url) else {
                     showToast("Could not reopen \(url.lastPathComponent). Existing drafts are retained for recovery.")
                     continue
+                }
+                if let own {
+                    // That path can have become a link too. The same file elsewhere is fine.
+                    guard snapshot.file.path == own.path || snapshot.disk.stamp.identity == entry.disk?.stamp.identity else {
+                        showToast("“\(url.lastPathComponent)” was not reopened: it now leads to a different file, \(snapshot.file.path).")
+                        continue
+                    }
+                    if let current = try? FileSaver.target(of: url), !FileSaver.isSameFile(snapshot.file, current) {
+                        showToast("“\(url.lastPathComponent)” no longer leads to the file this tab had open. Reopened that file: \(snapshot.file.path)")
+                    }
                 }
                 let decoded = FileEncoding.decode(snapshot.data)
                 if decoded.hadDecodingErrors {
@@ -1372,11 +1410,12 @@ final class AppState: ObservableObject {
     func handleTermination() -> NSApplication.TerminateReply {
         // Applied only once nothing can cancel the quit any more.
         var discarded: [Document] = []
+        let knownMissing = documentsKnownMissing()
         for d in documents where d.isDirty {
             activate(d)
             switch askSaveBeforeClosing(d) {
             case .save:
-                guard save(d) else { return .terminateCancel }
+                guard saveAfterQuestion(d, knownMissing: knownMissing) else { return .terminateCancel }
             case .dontSave:
                 discarded.append(d)
             case .cancel:
