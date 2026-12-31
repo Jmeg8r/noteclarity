@@ -350,13 +350,13 @@ Reproduced at `0966593` with a temporary test.
   the tab closes, although the user was only told about the first name (`AppState.swift`,
   `documentsKnownMissing` remembers the tab, not the file).
 
-Open, reported by Codex on PR 42 as already on `main`. Read in the code, not reproduced in the app.
+Reported by Codex on PR 42 as already on `main`; open unless marked. Read in the code, not reproduced in the app.
 
 - **P2-30 (APPS-109) An edit a plugin makes in its "saved" event is lost when the save came from a
   close question.** The save tells plugins before it returns, and the tab is then closed without
   looking again for unsaved edits (`AppState.swift`, `requestClose`). Quit is not checked yet.
   It was P3-13 before.
-- **P2-31 (APPS-110) A session file that cannot be looked at is taken as absent.** The app then
+- **P2-31 (fixed by PR 43) A session file that cannot be looked at is taken as absent.** The app then
   starts without tabs and without a warning, and a later backup can replace the old session if
   access has returned (`AppState.swift`, `restoreSession`).
 - **P2-32 (APPS-111) Find Next can skip a zero-length match inside a composed character**, because

@@ -6,7 +6,7 @@ author: james
 accepted_by: claude
 linear: APPS-110
 source: conversation
-build: pending
+build: done
 risk: medium
 risk_reason: "Decides whether the saved session on disk is replaced, and with it the list of open tabs and the link to unsaved drafts."
 touches:
