@@ -1,5 +1,37 @@
 # Changelog
 
+## 2.1.1 — 2026-12-31
+
+Two fixes for cases in which work could be lost.
+
+### Fixed
+- If the saved session cannot be looked at when the app starts, for example because its disk is not
+  connected yet, the app no longer treats it as missing. It keeps the session, pauses session backups
+  until the next start, and says so. Before, a later backup could replace the session.
+- If a tab counts as unsaved again as soon as a save made for closing it or for quitting has
+  finished, the tab stays open or the quit stops, and a message says why. This happens when a plugin
+  changes the tab's text after the file is written and before the save finishes, for example in its
+  `document.saved` handler before that handler returns. Before, closing the tab lost such a change,
+  and quitting could leave it only in a session draft.
+- The tab also stays open if the app finds, right after such a save, that its file cannot be found.
+
+### Known issues
+- While session backups are paused, unsaved text is not backed up. The usual save questions still
+  appear, but quitting does not go back to a tab that becomes unsaved during a later question.
+- If `session.json` is a link that leads nowhere, session backups pause at every start until the link
+  is repaired or removed.
+- If the app cannot reach its storage folder on a first start, it may speak of a previous session
+  although there is none.
+- A draft that the app cannot reach can still drop out of the restored session. Its file may remain in
+  `Drafts/` for manual recovery.
+- If the active tab changes while a save question is open, a plugin's change on save can land in that
+  other tab, and closing or quitting does not stop for it.
+- After the last window has closed, the message about a tab that stayed open cannot be seen.
+- A plugin that changes the text on every save keeps its tab open each time you choose Save. When
+  you close a single tab, Don't Save still closes it.
+- The other known issues of 2.1.0 still apply, except the one about a plugin's change while closing a
+  tab.
+
 ## 2.1.0 — 2026-12-31
 
 Improves file safety and adds checks for changes to approved plugins.
