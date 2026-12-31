@@ -580,6 +580,19 @@ final class PluginInstallTests: XCTestCase {
         XCTAssertEqual(chmod(url.path, mode), 0)
     }
 
+    /// Two runs that check everything without a problem, and the plugin is still not there.
+    private func assertStaysDeleted(_ id: String, line: UInt = #line) {
+        for _ in 1...2 {
+            var problems: [String] = []
+            var seeder = seeder()
+            seeder.onProblem = { problems.append($0) }
+            XCTAssertEqual(seeder.run().map(\.action), [], "BEHAVIOUR: a deleted plugin came back", line: line)
+            let exists = FileManager.default.fileExists(atPath: installed.appendingPathComponent(id).path)
+            XCTAssertEqual(exists, false, "BEHAVIOUR: a deleted plugin came back", line: line)
+            XCTAssertEqual(problems, [], "BEHAVIOUR: the run did not get to decide", line: line)
+        }
+    }
+
     /// P2-13: without search permission no copy can be seen, which is not the same as none there.
     func testAPluginDeletedAfterTheFolderCouldNotBeSearchedStaysDeleted() throws {
         let id = uniqueID()
@@ -590,7 +603,7 @@ final class PluginInstallTests: XCTestCase {
         XCTAssertEqual(seeder().run(), [])
         try setMode(0o755, installed)
         try FileManager.default.removeItem(at: copy)
-        XCTAssertEqual(seed().map(\.action), [], "BEHAVIOUR: a deleted plugin came back")
+        assertStaysDeleted(id)
     }
 
     /// The same mistake for one plugin: its copy is a link into a folder that cannot be searched.
@@ -605,7 +618,7 @@ final class PluginInstallTests: XCTestCase {
         _ = seed()
         XCTAssertNoThrow(try FileManager.default.destinationOfSymbolicLink(atPath: link.path), "the link is left alone")
         try FileManager.default.removeItem(at: link)
-        XCTAssertEqual(seed().map(\.action), [], "BEHAVIOUR: a deleted plugin came back")
+        assertStaysDeleted(id)
     }
 
     /// Control: a folder that can be searched says for certain which plugins have no copy.
@@ -715,13 +728,40 @@ final class PluginInstallTests: XCTestCase {
         return host.toasts
     }
 
-    /// Codex round 1 on PR 40: nothing shows that this folder is a plugin.
+    /// Codex round 1 on PR 40: of two folders that cannot be searched, only the one that was a
+    /// plugin before is reported.
     func testAFolderNeverSeenAsAPluginIsNotReported() throws {
+        let known = try plugin(uniqueID(), in: installed, folder: "known")
+        manager.scan()
         let folder = installed.appendingPathComponent("notes")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try setMode(0, folder)
-        defer { chmod(folder.path, 0o755) }
-        XCTAssertEqual(toasts { manager.scan() }, [], "BEHAVIOUR: a folder was reported as a plugin")
+        for closed in [known, folder] { try setMode(0, closed) }
+        defer { for closed in [known, folder] { chmod(closed.path, 0o755) } }
+        XCTAssertEqual(toasts { manager.scan() }, ["Skipped plugin folder(s) with unreadable plugin.json: known"],
+                       "BEHAVIOUR: a folder was reported as a plugin")
+    }
+
+    /// Codex round 2 on PR 40: a linked copy is the user's own whatever it holds, so having been
+    /// closed for a while costs it no update.
+    func testALinkedCopyIsNeverTakenForAnEarlierRelease() throws {
+        for closedAtFirst in [false, true] {
+            let id = uniqueID()
+            let shipped = try plugin(id, in: source, panel: "v2")
+            defer { try? FileManager.default.removeItem(at: shipped) }
+            let folder = root.appendingPathComponent("linked-\(id)")
+            let old = try plugin(id, in: folder, panel: "v1")
+            let known = [id: Set([try BundledPluginSeeder.digest(of: old)])]
+            let link = installed.appendingPathComponent(id)
+            try FileManager.default.createSymbolicLink(at: link, withDestinationURL: old)
+            if closedAtFirst {
+                try setMode(0, folder)
+                defer { chmod(folder.path, 0o755) }
+                XCTAssertEqual(seed(earlier: known), [])
+            }
+            XCTAssertEqual(seed(earlier: known).map(\.action), [.keptModified], "closed at first: \(closedAtFirst)")
+            XCTAssertEqual(try FileManager.default.destinationOfSymbolicLink(atPath: link.path), old.path)
+            XCTAssertEqual(try panel(id), "v1")
+        }
     }
 
     /// Codex round 1 on PR 40: a copy that could not be compared is not called edited, and the

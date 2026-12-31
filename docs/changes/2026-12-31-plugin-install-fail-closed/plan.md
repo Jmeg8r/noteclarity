@@ -17,7 +17,7 @@ linear: APPS-91
   - `readID` decodes the ID alone, with the decoder that reads whole manifests (R3).
   - `applySeedChanges` no longer moves an approval on a repeated install (R4), and `scan` no longer
     shows an approval for other permissions as this plugin's.
-- `NoteClarityTests/PluginInstallTests.swift`: eleven tests, and four for cases from the reviews.
+- `NoteClarityTests/PluginInstallTests.swift`: eleven tests, and five for cases from the reviews.
 - `README.md`: the paragraph about getting the originals back (R5).
 - `docs/reviews/2026-12-22-adversarial-review.md`: mark P2-13 to P2-17.
 
@@ -31,13 +31,18 @@ linear: APPS-91
 - If the Plugins folder cannot be searched on the very first run, every bundled plugin is noted as
   having had a copy, so none is installed once the folder is repaired. The README's steps bring
   them back. The other choice could bring back a plugin the user deleted.
-- A bundled plugin that is installed again after the app got a newer version of it is switched off
-  and asks for approval when it is enabled, where `main` approved it without asking. So does one
-  whose approved copy had been edited in `plugin.json` or its main file. The saved choice is then
-  "off", even if the approved copy is put back.
+- A bundled plugin that is installed again is switched off, and asks for approval when it is
+  enabled, if its `plugin.json` or main script is not the approved one. That happens when the
+  approved copy was edited in one of them, or when the app got a version that changes one of
+  them. `main` approved it without asking if it wanted no more permissions than before. The saved
+  choice is then "off", even if the approved copy is put back.
+- While the check of one bundled plugin keeps failing, a failure note stays, and originals named
+  in it do not come back. The README says to resolve the error first.
+- A copy that is a link counts as edited whatever it holds, as before, because the comparison does
+  not follow a link. It is never replaced by an update.
 - A link leading nowhere, or a plain file, under a bundled plugin's name is reported at each launch
   as not checked. `main` took the link as deleted and said nothing, and called the file edited once.
-- A linked plugin whose target is away is named in the message about unreadable plugins at each
+- A linked plugin that was seen before and whose target is away is named in the message about unreadable plugins at each
   launch or reload, until the target is back or the link is removed.
 
 ## Agent pattern
@@ -61,3 +66,7 @@ none
   could show the permissions of an approval for other code, and that a manifest without a usable
   ID gave up the folder's ID. All three are fixed here. R4 and the README were more general than
   the code, which switches the plugin off; the words were corrected, not the code.
+- Codex round 2 found the words still too general in three places: R4 without a saved choice, the
+  README's second try while another error stands, and when a newer version asks for approval.
+  They were narrowed. It also expected a linked copy to lose an update after having been closed;
+  a test shows that a linked copy never gets one.

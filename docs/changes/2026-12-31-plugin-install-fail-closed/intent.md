@@ -44,7 +44,8 @@ Reproduced with tests on `main` at `0fa9f23`:
   folder, is a plain file, could be looked into and has no `plugin.json`, or names another
   usable ID.
 - **R3** An ID that can be read from a manifest is used, whatever the other fields hold.
-- **R4** Installing a bundled plugin that was here before approves nothing and switches nothing on.
+- **R4** Installing a bundled plugin whose on/off choice is saved approves nothing and switches
+  nothing on.
   If its approval was for other code, the check at loading switches it off, as it does for any
   plugin whose code changed, and enabling it asks for approval.
 - **R5** The README says to move edited copies out of the folder instead of removing them, and
@@ -52,6 +53,8 @@ Reproduced with tests on `main` at `0fa9f23`:
 
 ## Not in this change
 - What the spec of `2026-12-23-p2-plugin-install` lists as not promised.
+- A bundled plugin that was here before but has no saved on/off choice, for example because it was
+  installed beside another copy and never switched on. It counts as a first install, as before.
 - Approvals from before the app recorded the code they were for. They are bound to the code that
   is there when the plugin is next loaded or enabled, as before.
 - A `plugin.json` that is not JSON, or cannot be read, in a folder that was never scanned before.
