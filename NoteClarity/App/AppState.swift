@@ -441,12 +441,15 @@ final class AppState: ObservableObject {
         forceClose(document)
     }
 
-    /// False if the document must stay open: it was not saved, or a plugin edited it in the
-    /// saved event, which is sent before the save returns.
+    /// False if the document must stay open: it was not saved, or it is unsaved again. A
+    /// plugin can edit it in the saved event, which is sent before the save returns, and the
+    /// new file can be gone already.
     private func saveBeforeClosing(_ document: Document, knownMissing: Set<UUID>) -> Bool {
         guard save(document, recreatesMissing: knownMissing.contains(document.id)) else { return false }
         guard document.isDirty else { return true }
-        showToast("“\(document.displayName)” was changed again by a plugin after it was saved, so it stays open.")
+        showToast(document.fileState == .missing
+            ? "“\(document.displayName)” was saved, but its file is no longer there, so it stays open."
+            : "“\(document.displayName)” was changed again after it was saved, so it stays open.")
         return false
     }
 
