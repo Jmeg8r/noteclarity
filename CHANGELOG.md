@@ -8,10 +8,10 @@ Two fixes for cases in which work could be lost.
 - If the saved session cannot be looked at when the app starts, for example because its disk is not
   connected yet, the app no longer treats it as missing. It keeps the session, pauses session backups
   until the next start, and says so. Before, a later backup could replace the session.
-- If a plugin changes the tab being saved in its `document.saved` handler, before that handler
-  returns, and the save came from closing the tab or quitting, the tab stays open or the quit stops,
-  and a message says why. Before, closing the tab lost the change, and quitting could leave it only in
-  a session draft.
+- If a plugin changes the text of the tab being saved in an event that the save sends, for example
+  `document.saved`, before its handler returns, and the save came from closing the tab or quitting,
+  the tab stays open or the quit stops, and a message says why. Before, closing the tab lost the
+  change, and quitting could leave it only in a session draft.
 - The tab also stays open if the app finds, right after such a save, that its file cannot be found.
 
 ### Known issues
@@ -26,8 +26,8 @@ Two fixes for cases in which work could be lost.
 - If the active tab changes while a save question is open, a plugin's change on save can land in that
   other tab, and closing or quitting does not stop for it.
 - After the last window has closed, the message about a tab that stayed open cannot be seen.
-- A plugin that changes the text on every save keeps its tab open each time you choose Save. Don't
-  Save still closes it.
+- A plugin that changes the text on every save keeps its tab open each time you choose Save. When
+  you close a single tab, Don't Save still closes it.
 - The other known issues of 2.1.0 still apply, except the one about a plugin's change while closing a
   tab.
 
