@@ -350,17 +350,30 @@ Reproduced at `0966593` with a temporary test.
   the tab closes, although the user was only told about the first name (`AppState.swift`,
   `documentsKnownMissing` remembers the tab, not the file).
 
-Open, reported by Codex on PR 42 as already on `main`. Read in the code, not reproduced in the app.
+Reported by Codex on PR 42 as already on `main`; open unless marked.
+Read in the code, not reproduced in the app unless an entry says so.
 
 - **P2-30 (APPS-109) An edit a plugin makes in its "saved" event is lost when the save came from a
   close question.** The save tells plugins before it returns, and the tab is then closed without
   looking again for unsaved edits (`AppState.swift`, `requestClose`). Quit is not checked yet.
   It was P3-13 before.
-- **P2-31 (APPS-110) A session file that cannot be looked at is taken as absent.** The app then
+- **P2-31 (fixed by PR 43) A session file that cannot be looked at is taken as absent.** The app then
   starts without tabs and without a warning, and a later backup can replace the old session if
-  access has returned (`AppState.swift`, `restoreSession`).
+  access has returned (`AppState.swift`, `restoreSession`). Reproduced with tests in PR 43.
 - **P2-32 (APPS-111) Find Next can skip a zero-length match inside a composed character**, because
   it moves on by a whole composed character (`Search.swift`).
+
+Open, found during PR 43 and already on `main`. Read in the code, not reproduced unless an entry
+says so.
+
+- **P2-33 (APPS-113) A draft that cannot be read at launch loses its place in the session.** The app
+  says so, but does not remember the draft, so a later backup no longer names it (`AppState.swift`,
+  `restoreSession`). The draft file stays in `Drafts/`.
+- **P2-34 (APPS-114) The session stops naming the last good draft when the Drafts folder cannot be
+  searched** and a new draft cannot be written. "Could not look" counts as "gone" (`AppState.swift`,
+  `saveSession`). The draft file stays. Reproduced with a test in PR 43 and split out of it.
+- Also from round 1, P3: `DraftBackups.prune` forgets a draft it could not look at, so that
+  file is never cleaned up.
 
 ## Found in the old checkout, already fixed on `main`
 

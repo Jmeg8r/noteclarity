@@ -1,0 +1,142 @@
+import XCTest
+@testable import NoteClarity
+
+/// What happens to the session file on disk when the app cannot look at it.
+final class SessionFileTests: XCTestCase {
+    private struct Prerequisite: Error, CustomStringConvertible { let description: String }
+
+    private let app = AppState.shared
+    private let support = AppState.supportDirectory
+    private var session: URL { support.appendingPathComponent("session.json") }
+    private var original: Data?
+    private var isReady = false
+    /// Messages of earlier tests that are still shown.
+    private var shown: Set<UUID> = []
+    private var supportMode: mode_t = 0
+    private var panels = (sidebar: true, right: false, bottom: false)
+    private var activeTab: UUID?
+    private var find: (options: SearchOptions, scope: NSRange?, zeroLength: Int?)!
+
+    /// A session of an earlier run. The app ignores the extra field and never writes it.
+    private let earlier = Data("""
+        {"docs": [], "activeIndex": 0, "sidebarVisible": true, "rightPanelVisible": true,
+         "bottomPanelVisible": true, "from": "an earlier run"}
+        """.utf8)
+
+    override func setUpWithError() throws {
+        try need(AppProfile.isIsolated, "NOTECLARITY_SUPPORT_DIR is not set, so this would touch the real profile")
+        try XCTSkipIf(getuid() == 0, "root can look into every folder")
+        shown = Set(app.toasts.map(\.id))
+        supportMode = try mode(of: support)
+        panels = (app.sidebarVisible, app.rightPanelVisible, app.bottomPanelVisible)
+        activeTab = app.activeID
+        find = (app.findState.options, app.findState.scopeRange, app.findState.lastZeroLengthMatchLocation)
+        original = try? Data(contentsOf: session)
+        try earlier.write(to: session)
+        isReady = true
+    }
+
+    override func tearDownWithError() throws {
+        guard isReady else { return }
+        try setMode(supportMode, support)
+        // A restore that finds no session also ends a pause of the backups.
+        try? FileManager.default.removeItem(at: session)
+        app.restoreSession()
+        (app.sidebarVisible, app.rightPanelVisible, app.bottomPanelVisible) = panels
+        app.toasts.removeAll { !shown.contains($0.id) }
+        // The Find state last: a change of tab clears it, and the options clear the position.
+        if let tab = app.documents.first(where: { $0.id == activeTab }) { app.activate(tab) }
+        app.findState.options = find.options
+        app.findState.scopeRange = find.scope
+        app.findState.lastZeroLengthMatchLocation = find.zeroLength
+        if let original { try original.write(to: session) }
+    }
+
+    private func need(_ condition: Bool, _ what: String) throws {
+        if !condition { throw Prerequisite(description: what) }
+    }
+
+    private func setMode(_ mode: mode_t, _ url: URL) throws {
+        try need(chmod(url.path, mode) == 0, "chmod \(url.lastPathComponent)")
+    }
+
+    private func mode(of url: URL) throws -> mode_t {
+        var info = stat()
+        try need(stat(url.path, &info) == 0, "stat \(url.lastPathComponent)")
+        return info.st_mode & 0o7777
+    }
+
+    private func isTold(_ text: String) -> Bool {
+        app.toasts.contains { !shown.contains($0.id) && $0.text.contains(text) }
+    }
+
+    private func expectEarlierSessionIsKept(line: UInt = #line) {
+        XCTAssertEqual(try? Data(contentsOf: session), earlier, "BEHAVIOUR: the earlier session was replaced", line: line)
+        XCTAssertEqual(isTold("Session backups are paused"), true, "BEHAVIOUR: nothing was said", line: line)
+    }
+
+    func testASessionInAFolderThatCannotBeSearchedIsKept() throws {
+        try setMode(0o600, support)
+        defer { chmod(support.path, 0o755) }
+        app.restoreSession()
+        try setMode(0o755, support)
+        app.saveSession()
+        expectEarlierSessionIsKept()
+    }
+
+    /// For example when the folder is a link to a disk that is not connected yet.
+    func testASessionInAFolderThatIsAwayIsKept() throws {
+        let away = support.deletingLastPathComponent().appendingPathComponent("away-\(UUID().uuidString)")
+        let files = FileManager.default
+        try files.moveItem(at: support, to: away)
+        do {
+            defer {
+                try? files.removeItem(at: support)
+                try? files.moveItem(at: away, to: support)
+            }
+            try files.createSymbolicLink(at: support, withDestinationURL: away.appendingPathExtension("missing"))
+            app.restoreSession()
+        }
+        app.saveSession()
+        expectEarlierSessionIsKept()
+    }
+
+    func testASessionThatIsALinkLeadingNowhereIsKept() throws {
+        let elsewhere = support.appendingPathComponent("elsewhere-\(UUID().uuidString).json")
+        try FileManager.default.removeItem(at: session)
+        try FileManager.default.createSymbolicLink(at: session, withDestinationURL: elsewhere)
+        defer { try? FileManager.default.removeItem(at: elsewhere) }
+        app.restoreSession()
+        try earlier.write(to: elsewhere)
+        app.saveSession()
+        expectEarlierSessionIsKept()
+    }
+
+    /// This already worked. It is not in check-red.sh, because the pause it causes would last
+    /// into the tests after it on the old code.
+    func testASessionThatCannotBeReadIsKept() throws {
+        try setMode(0, session)
+        app.restoreSession()
+        app.saveSession()
+        try setMode(0o644, session)
+        expectEarlierSessionIsKept()
+    }
+
+    /// Control: a first run has no session, and its backups are written.
+    func testWithoutASessionBackupsAreWritten() throws {
+        try FileManager.default.removeItem(at: session)
+        app.restoreSession()
+        app.saveSession()
+        XCTAssertNotNil(try? Data(contentsOf: session))
+    }
+
+    /// Control: a session that can be read is restored, and later backups replace it.
+    func testAReadableSessionIsReplacedByTheNextBackup() throws {
+        app.bottomPanelVisible = false
+        app.restoreSession()
+        XCTAssertTrue(app.bottomPanelVisible, "the session was not restored")
+        app.saveSession()
+        XCTAssertNotNil(try? Data(contentsOf: session))
+        XCTAssertNotEqual(try? Data(contentsOf: session), earlier)
+    }
+}

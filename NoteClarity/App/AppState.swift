@@ -170,6 +170,18 @@ final class AppState: ObservableObject {
         supportDirectory.appendingPathComponent("session.json")
     }
 
+    /// True only if the folder can be reached and nothing in it has this name.
+    /// `fileExists` also says no when it was not allowed to look, and a folder that
+    /// is a link to a disk that is not connected seems to hold nothing. The name is
+    /// looked up in the folder as opened, so both answers are about the same folder.
+    private static func isAbsent(_ url: URL) -> Bool {
+        let folder = Darwin.open(url.deletingLastPathComponent().path, O_SEARCH)
+        guard folder >= 0 else { return false }
+        defer { Darwin.close(folder) }
+        var info = stat()
+        return fstatat(folder, url.lastPathComponent, &info, AT_SYMLINK_NOFOLLOW) != 0 && errno == ENOENT
+    }
+
     // MARK: Editor controllers
 
     func controller(for document: Document) -> EditorController {
@@ -1284,7 +1296,8 @@ final class AppState: ObservableObject {
     }
 
     func restoreSession() {
-        guard FileManager.default.fileExists(atPath: Self.sessionURL.path) else { return }
+        sessionPersistenceBlocked = false
+        if Self.isAbsent(Self.sessionURL) { return }
         guard let data = try? Data(contentsOf: Self.sessionURL) else {
             sessionPersistenceBlocked = true
             showToast("Previous session could not be read. Session backups are paused to preserve it.")
