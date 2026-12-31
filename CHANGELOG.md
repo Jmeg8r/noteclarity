@@ -1,5 +1,28 @@
 # Changelog
 
+## 2.1.1 — 2026-12-31
+
+Two fixes for cases in which work could be lost.
+
+### Fixed
+- If the saved session cannot be looked at when the app starts, for example because its disk is not
+  connected yet, the app no longer treats it as missing. It keeps the session, pauses session backups
+  until the next start, and says so. Before, a later backup could replace the session.
+- If a plugin changes the text in its `document.saved` event while a tab is being saved because you
+  are closing it or quitting, the tab stays open or the quit stops, and a message says why. Before,
+  the tab closed and the change was lost.
+
+### Known issues
+- While session backups are paused, unsaved text is not backed up. Closing a tab and quitting still
+  ask about it.
+- If `session.json` is a link that leads nowhere, session backups pause at every start until the link
+  is repaired or removed.
+- After the last window has closed, the message about a tab that stayed open cannot be seen.
+- A plugin that changes the text on every save keeps its tab open each time you choose Save. Don't
+  Save still closes it.
+- The other known issues of 2.1.0 still apply, except the one about a plugin's change while closing a
+  tab.
+
 ## 2.1.0 — 2026-12-31
 
 Improves file safety and adds checks for changes to approved plugins.
