@@ -245,17 +245,21 @@ Saving (PR 28, `docs/changes/2026-12-23-p2-data-integrity`):
 
 Plugins (PR 29, `docs/changes/2026-12-23-p2-plugin-install`):
 
-- **P2-13 A Plugins folder that cannot be searched leaves an empty failure note**, so a bundled
+- **P2-13 (fixed by PR 40) A Plugins folder that cannot be searched leaves an empty failure note**, so a bundled
   plugin deleted afterwards can return enabled (`BundledPluginSeeder.swift`, lock failure).
-- **P2-14 A plugin folder that cannot be searched loses its remembered ID**, so a case variant
+- **P2-14 (fixed by PR 40) A plugin folder that cannot be searched loses its remembered ID**, so a case variant
   can load and reach its stored data (`PluginManager.swift`, `scan`).
-- **P2-15 A manifest that is valid JSON with a number too large to read reserves no ID**
+- **P2-15 (fixed by PR 40) A manifest that is valid JSON with a number too large to read reserves no ID**
   when its folder has no remembered ID; a folder that has one falls back to it
   (`PluginManager.swift`, `readID`).
-- **P2-16 Reinstalling a bundled plugin moves an edited copy's approval to the bundled code**
+- **P2-16 (fixed by PR 40) Reinstalling a bundled plugin moves an edited copy's approval to the bundled code**
   when the permissions are the same (`PluginManager.swift`, `applySeedChanges`).
-- **P2-17 The README's way to get the original plugins back can lose an edited copy** if a
+- **P2-17 (fixed by PR 40) The README's way to get the original plugins back can lose an edited copy** if a
   failure note is still standing without the "could not record" message having been shown.
+- **P2-29 A folder that is no longer a plugin can still count as a second copy** when a bundled
+  plugin is first installed, because the ID it had is still remembered at that moment. The plugin
+  is then installed but not switched on. Found by Codex on PR 40, unchanged by it
+  (`PluginManager.swift`, `isClaimedElsewhere`).
 
 ## Open after PR 30
 

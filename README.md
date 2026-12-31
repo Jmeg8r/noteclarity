@@ -53,10 +53,14 @@ On first launch the app copies the three bundled plugins into
 Preview (right panel) and Document Statistics (bottom panel) open automatically;
 JSON Formatter adds commands to the **Plugins** menu. Later launches update copies you
 have not edited, keep the ones you have, and leave deleted ones deleted. To get the
-originals back, quit the app, remove `.bundled-plugins.json` and any edited copies from
-that folder, and reopen it.
-If the app has just said it could not record the bundled plugins, open and quit it once
-more before doing this.
+originals back, quit the app, move any edited copies out of that folder, remove
+`.bundled-plugins.json` from it, and reopen the app. If an original does not come back, an
+earlier run may have been unable to record its plugins. Resolve any error the app shows about
+bundled plugins, let it start once without one, then quit, remove `.bundled-plugins.json`
+again and reopen. A plugin you had switched off stays off. One you had approved with a
+different `plugin.json` or main script is switched off too, and asks for your approval when
+you enable it; only an approval from an early version of the app, which did not record the
+code it was for, carries over.
 
 ---
 

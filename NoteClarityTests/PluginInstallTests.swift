@@ -564,6 +564,288 @@ final class PluginInstallTests: XCTestCase {
         manager.scan()
         XCTAssertEqual(manager.records.filter { $0.validated != nil }.count, 3)
     }
+
+    // MARK: P2-13 to P2-17: what cannot be checked is not taken as absent
+
+    /// The plugin that was refused, and that it was refused for its ID.
+    private func assertRefusedAsDuplicate(_ id: String, line: UInt = #line) {
+        let error = manager.records.first { $0.manifest.id == id }?.loadError
+        XCTAssertEqual(error?.contains("Duplicate plugin ID"), true, "BEHAVIOUR: \(error ?? "no error")", line: line)
+    }
+
+    private func acceptedCount() -> Int { manager.records.filter { $0.validated != nil }.count }
+
+    private func setMode(_ mode: mode_t, _ url: URL) throws {
+        try XCTSkipIf(getuid() == 0, "root can look into every folder")
+        XCTAssertEqual(chmod(url.path, mode), 0)
+    }
+
+    /// Two runs that check everything without a problem, and the plugin is still not there.
+    private func assertStaysDeleted(_ id: String, line: UInt = #line) {
+        for _ in 1...2 {
+            var problems: [String] = []
+            var seeder = seeder()
+            seeder.onProblem = { problems.append($0) }
+            XCTAssertEqual(seeder.run().map(\.action), [], "BEHAVIOUR: a deleted plugin came back", line: line)
+            let exists = FileManager.default.fileExists(atPath: installed.appendingPathComponent(id).path)
+            XCTAssertEqual(exists, false, "BEHAVIOUR: a deleted plugin came back", line: line)
+            XCTAssertEqual(problems, [], "BEHAVIOUR: the run did not get to decide", line: line)
+        }
+    }
+
+    /// P2-13: without search permission no copy can be seen, which is not the same as none there.
+    func testAPluginDeletedAfterTheFolderCouldNotBeSearchedStaysDeleted() throws {
+        let id = uniqueID()
+        try plugin(id, in: source)
+        let copy = try plugin(id, in: installed)
+        try setMode(0o600, installed)
+        defer { chmod(installed.path, 0o755) }
+        XCTAssertEqual(seeder().run(), [])
+        try setMode(0o755, installed)
+        try FileManager.default.removeItem(at: copy)
+        assertStaysDeleted(id)
+    }
+
+    /// The same mistake for one plugin: its copy is a link into a folder that cannot be searched.
+    func testALinkedCopyThatCannotBeCheckedStaysDeletedLater() throws {
+        let id = uniqueID()
+        try plugin(id, in: source)
+        let closed = root.appendingPathComponent("closed")
+        let link = installed.appendingPathComponent(id)
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: try plugin(id, in: closed))
+        try setMode(0, closed)
+        defer { chmod(closed.path, 0o755) }
+        _ = seed()
+        XCTAssertNoThrow(try FileManager.default.destinationOfSymbolicLink(atPath: link.path), "the link is left alone")
+        try FileManager.default.removeItem(at: link)
+        assertStaysDeleted(id)
+    }
+
+    /// Control: a folder that can be searched says for certain which plugins have no copy.
+    func testAFolderThatCannotBeLockedNamesOnlyThePluginsInIt() throws {
+        try plugin(uniqueID(), in: source)
+        try setMode(0o555, installed)
+        defer { chmod(installed.path, 0o755) }
+        XCTAssertEqual(seeder().run(), [])
+        XCTAssertEqual(unrecorded, [])
+    }
+
+    /// P2-14
+    func testAPluginFolderThatCannotBeSearchedKeepsItsID() throws {
+        let id = uniqueID()
+        let closed = try plugin(id, in: installed, folder: "one")
+        manager.scan()
+        XCTAssertEqual(acceptedCount(), 1)
+        try setMode(0, closed)
+        defer { chmod(closed.path, 0o755) }
+        try plugin(id.uppercased(), in: installed, folder: "two")
+        manager.scan()
+        XCTAssertEqual(acceptedCount(), 0, "BEHAVIOUR: a case variant was accepted")
+        manager.scan()
+        XCTAssertEqual(acceptedCount(), 0, "BEHAVIOUR: the ID was forgotten by the next scan")
+        assertRefusedAsDuplicate(id.uppercased())
+    }
+
+    /// The same mistake for a linked plugin, for example on a disk that is not connected.
+    func testALinkedPluginWhoseFolderIsAwayKeepsItsID() throws {
+        let id = uniqueID()
+        let away = try plugin(id, in: root.appendingPathComponent("disk"))
+        try FileManager.default.createSymbolicLink(at: installed.appendingPathComponent("one"), withDestinationURL: away)
+        manager.scan()
+        XCTAssertEqual(acceptedCount(), 1)
+        try FileManager.default.removeItem(at: away)
+        try plugin(id.uppercased(), in: installed, folder: "two")
+        manager.scan()
+        XCTAssertEqual(acceptedCount(), 0, "BEHAVIOUR: a case variant was accepted")
+        assertRefusedAsDuplicate(id.uppercased())
+    }
+
+    /// Control, for the whole Plugins folder: a scan that sees nothing forgets nothing.
+    func testIDsAreRememberedWhileThePluginsFolderCannotBeSearched() throws {
+        let id = uniqueID()
+        let broken = try plugin(id, in: installed, folder: "one")
+        manager.scan()
+        XCTAssertEqual(acceptedCount(), 1)
+        try setMode(0o600, installed)
+        defer { chmod(installed.path, 0o755) }
+        manager.scan()
+        try setMode(0o755, installed)
+        try Data("{".utf8).write(to: broken.appendingPathComponent("plugin.json"))
+        try plugin(id.uppercased(), in: installed, folder: "two")
+        manager.scan()
+        XCTAssertEqual(acceptedCount(), 0, "BEHAVIOUR: a case variant was accepted")
+        assertRefusedAsDuplicate(id.uppercased())
+    }
+
+    /// Control: a folder that can be searched and has no manifest holds on to nothing.
+    func testAFolderWithoutAManifestGivesUpItsID() throws {
+        let id = uniqueID()
+        let emptied = try plugin(id, in: installed, folder: "one")
+        manager.scan()
+        XCTAssertEqual(acceptedCount(), 1)
+        try FileManager.default.removeItem(at: emptied.appendingPathComponent("plugin.json"))
+        try plugin(id.uppercased(), in: installed, folder: "two")
+        manager.scan()
+        XCTAssertEqual(acceptedCount(), 1)
+    }
+
+    /// P2-15: JSON has no limit on numbers. The folders were never seen before, so nothing is remembered.
+    func testANumberTooLargeToReadDoesNotHideTheID() throws {
+        for number in ["1e999", String(repeating: "9", count: 400)] {
+            let id = uniqueID()
+            let broken = try plugin(id, in: installed, folder: "\(id)-broken")
+            try Data("{\"version\": \(number), \"id\": \"\(id)\", \"name\": \"n\", \"main\": \"main.js\"}".utf8)
+                .write(to: broken.appendingPathComponent("plugin.json"))
+            let variant = try plugin(id.uppercased(), in: installed, folder: "\(id)-variant")
+            manager.scan()
+            XCTAssertEqual(acceptedCount(), 0, "BEHAVIOUR: a case variant was accepted beside \(number.prefix(5))")
+            assertRefusedAsDuplicate(id.uppercased())
+            for folder in [broken, variant] { try FileManager.default.removeItem(at: folder) }
+        }
+    }
+
+    /// Codex round 1 on PR 40: a manifest that decodes but names no usable ID.
+    func testAFolderKeepsItsIDWhenItsManifestNamesAnUnusableOne() throws {
+        let id = uniqueID()
+        let broken = try plugin(id, in: installed, folder: "one")
+        manager.scan()
+        XCTAssertEqual(acceptedCount(), 1)
+        let manifest = ["id": "", "name": "n", "version": "1", "apiVersion": "1.0", "main": "main.js"]
+        try JSONSerialization.data(withJSONObject: manifest).write(to: broken.appendingPathComponent("plugin.json"))
+        try plugin(id.uppercased(), in: installed, folder: "two")
+        manager.scan()
+        XCTAssertEqual(acceptedCount(), 0, "BEHAVIOUR: a case variant was accepted")
+        assertRefusedAsDuplicate(id.uppercased())
+    }
+
+    private func toasts(during work: () -> Void) -> [String] {
+        let host = ToastRecorder()
+        manager.host = host
+        work()
+        let drained = expectation(description: "toasts delivered")
+        DispatchQueue.main.async { drained.fulfill() }
+        wait(for: [drained], timeout: 5)
+        return host.toasts
+    }
+
+    /// Codex round 1 on PR 40: of two folders that cannot be searched, only the one that was a
+    /// plugin before is reported.
+    func testAFolderNeverSeenAsAPluginIsNotReported() throws {
+        let known = try plugin(uniqueID(), in: installed, folder: "known")
+        manager.scan()
+        let folder = installed.appendingPathComponent("notes")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        for closed in [known, folder] { try setMode(0, closed) }
+        defer { for closed in [known, folder] { chmod(closed.path, 0o755) } }
+        XCTAssertEqual(toasts { manager.scan() }, ["Skipped plugin folder(s) with unreadable plugin.json: known"],
+                       "BEHAVIOUR: a folder was reported as a plugin")
+    }
+
+    /// Codex round 2 on PR 40: a linked copy is the user's own whatever it holds, so having been
+    /// closed for a while costs it no update.
+    func testALinkedCopyIsNeverTakenForAnEarlierRelease() throws {
+        for closedAtFirst in [false, true] {
+            let id = uniqueID()
+            let shipped = try plugin(id, in: source, panel: "v2")
+            defer { try? FileManager.default.removeItem(at: shipped) }
+            let folder = root.appendingPathComponent("linked-\(id)")
+            let old = try plugin(id, in: folder, panel: "v1")
+            let known = [id: Set([try BundledPluginSeeder.digest(of: old)])]
+            let link = installed.appendingPathComponent(id)
+            try FileManager.default.createSymbolicLink(at: link, withDestinationURL: old)
+            if closedAtFirst {
+                try setMode(0, folder)
+                defer { chmod(folder.path, 0o755) }
+                XCTAssertEqual(seed(earlier: known), [])
+            }
+            XCTAssertEqual(seed(earlier: known).map(\.action), [.keptModified], "closed at first: \(closedAtFirst)")
+            XCTAssertEqual(try FileManager.default.destinationOfSymbolicLink(atPath: link.path), old.path)
+            XCTAssertEqual(try panel(id), "v1")
+        }
+    }
+
+    /// Codex round 1 on PR 40: a copy that could not be compared is not called edited, and the
+    /// notice about a real edit still comes once it can be compared.
+    func testALinkedCopyThatCannotBeOpenedIsNotCalledEdited() throws {
+        let id = uniqueID()
+        try plugin(id, in: source)
+        let closed = root.appendingPathComponent("closed")
+        try FileManager.default.createSymbolicLink(at: installed.appendingPathComponent(id),
+                                                   withDestinationURL: try plugin(id, in: closed, panel: "edited"))
+        try setMode(0, closed)
+        defer { chmod(closed.path, 0o755) }
+        var problems: [String] = []
+        var seeder = seeder()
+        seeder.onProblem = { problems.append($0) }
+        XCTAssertEqual(seeder.run().map(\.action), [], "BEHAVIOUR: called edited without being compared")
+        XCTAssertEqual(problems.count, 1)
+        XCTAssertEqual(problems.first?.hasPrefix("Could not check the bundled plugin \(id)"), true, "\(problems)")
+        try setMode(0o755, closed)
+        XCTAssertEqual(seed().map(\.action), [.keptModified], "BEHAVIOUR: the notice about the edit was lost")
+    }
+
+    private func identity(_ directory: URL) throws -> String {
+        try XCTUnwrap(PluginIdentity.digest(directory: directory, mainURL: directory.appendingPathComponent("main.js")))
+    }
+
+    private func removeCopyAndRecord(_ id: String) throws {
+        for name in [id, BundledPluginSeeder.recordName] {
+            try FileManager.default.removeItem(at: installed.appendingPathComponent(name))
+        }
+    }
+
+    /// P2-16: the user approved their own edit, not the code the app puts in its place.
+    func testReinstallingDoesNotMoveTheApprovalOfAnEditedCopy() throws {
+        let id = uniqueID()
+        try plugin(id, in: source)
+        _ = seed()
+        let copy = installed.appendingPathComponent(id)
+        try Data("// edited".utf8).write(to: copy.appendingPathComponent("main.js"))
+        let edited = PluginGrant(permissions: ["storage"], identity: try identity(copy))
+        manager.grantStore.setGrant(edited, for: id)
+        try removeCopyAndRecord(id)
+        XCTAssertEqual(seed().map(\.action), [.installed])
+        XCTAssertEqual(manager.grantStore.grant(for: id), edited, "BEHAVIOUR: the approval moved to other code")
+    }
+
+    /// Codex round 1 on PR 40: Settings lists `granted`, or what the manifest asks for if that is empty.
+    func testAnApprovalForOtherPermissionsIsNotShownForTheReinstalledCode() throws {
+        let id = uniqueID()
+        try plugin(id, in: source)
+        _ = seed()
+        manager.grantStore.setGrant(PluginGrant(permissions: ["storage", "network"], identity: "edited"), for: id)
+        try removeCopyAndRecord(id)
+        XCTAssertEqual(seed().map(\.action), [.installed])
+        XCTAssertEqual(manager.records.first?.granted, [], "BEHAVIOUR: permissions of other code are shown")
+    }
+
+    /// Control: the approval still covers the same code when it is put back.
+    func testReinstallingTheApprovedCodeKeepsItOnAndApproved() throws {
+        let id = uniqueID()
+        try plugin(id, in: source)
+        _ = seed()
+        try removeCopyAndRecord(id)
+        XCTAssertEqual(seed().map(\.action), [.installed])
+        XCTAssertEqual(manager.records.first?.enabled, true)
+        XCTAssertEqual(manager.grantStore.grant(for: id), PluginGrant(
+            permissions: ["storage"], identity: try identity(installed.appendingPathComponent(id))))
+    }
+
+    /// P2-17: the README's steps. With a failure note standing the first try restores nothing,
+    /// and repeating them does.
+    func testTheReadmeStepsBringTheOriginalBackAtTheSecondTryAfterAFailure() throws {
+        let id = uniqueID()
+        try plugin(id, in: source, panel: "original")
+        let edited = try plugin(id, in: installed, panel: "edited")
+        runWithoutBeingAbleToRecord()
+        XCTAssertEqual(unrecorded, [id])
+        try FileManager.default.moveItem(at: edited, to: root.appendingPathComponent("kept"))
+        XCTAssertEqual(seed().map(\.action), [])
+        try FileManager.default.removeItem(at: installed.appendingPathComponent(BundledPluginSeeder.recordName))
+        XCTAssertEqual(seed().map(\.action), [.installed])
+        XCTAssertEqual(try panel(id), "original")
+        XCTAssertEqual(try String(contentsOf: root.appendingPathComponent("kept/panel.html"), encoding: .utf8), "edited")
+    }
 }
 
 private final class ToastRecorder: PluginHostContext {
