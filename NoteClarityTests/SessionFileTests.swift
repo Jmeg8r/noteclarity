@@ -13,6 +13,8 @@ final class SessionFileTests: XCTestCase {
     private var isReady = false
     /// Messages of earlier tests that are still shown.
     private var shown: Set<UUID> = []
+    private var modes: [(url: URL, mode: mode_t)] = []
+    private var panels = (sidebar: true, right: false, bottom: false)
 
     /// A session of an earlier run. The app ignores the extra field and never writes it.
     private let earlier = Data("""
@@ -24,6 +26,8 @@ final class SessionFileTests: XCTestCase {
         try need(AppProfile.isIsolated, "NOTECLARITY_SUPPORT_DIR is not set, so this would touch the real profile")
         try XCTSkipIf(getuid() == 0, "root can look into every folder")
         shown = Set(app.toasts.map(\.id))
+        modes = try [support, drafts].map { ($0, try mode(of: $0)) }
+        panels = (app.sidebarVisible, app.rightPanelVisible, app.bottomPanelVisible)
         original = try? Data(contentsOf: session)
         try earlier.write(to: session)
         isReady = true
@@ -31,9 +35,12 @@ final class SessionFileTests: XCTestCase {
 
     override func tearDownWithError() throws {
         guard isReady else { return }
+        for (url, mode) in modes { try setMode(mode, url) }
         // A restore that finds no session also ends a pause of the backups.
         try? FileManager.default.removeItem(at: session)
         app.restoreSession()
+        (app.sidebarVisible, app.rightPanelVisible, app.bottomPanelVisible) = panels
+        app.toasts.removeAll { !shown.contains($0.id) }
         if let original { try original.write(to: session) }
     }
 
@@ -45,10 +52,19 @@ final class SessionFileTests: XCTestCase {
         try need(chmod(url.path, mode) == 0, "chmod \(url.lastPathComponent)")
     }
 
+    private func mode(of url: URL) throws -> mode_t {
+        var info = stat()
+        try need(stat(url.path, &info) == 0, "stat \(url.lastPathComponent)")
+        return info.st_mode & 0o7777
+    }
+
+    private func isTold(_ text: String) -> Bool {
+        app.toasts.contains { !shown.contains($0.id) && $0.text.contains(text) }
+    }
+
     private func expectEarlierSessionIsKept(line: UInt = #line) {
         XCTAssertEqual(try? Data(contentsOf: session), earlier, "BEHAVIOUR: the earlier session was replaced", line: line)
-        let isTold = app.toasts.contains { !shown.contains($0.id) && $0.text.contains("Session backups are paused") }
-        XCTAssertEqual(isTold, true, "BEHAVIOUR: nothing was said", line: line)
+        XCTAssertEqual(isTold("Session backups are paused"), true, "BEHAVIOUR: nothing was said", line: line)
     }
 
     func testASessionInAFolderThatCannotBeSearchedIsKept() throws {
@@ -108,34 +124,77 @@ final class SessionFileTests: XCTestCase {
 
     /// Control: a session that can be read is restored, and later backups replace it.
     func testAReadableSessionIsReplacedByTheNextBackup() throws {
+        app.bottomPanelVisible = false
         app.restoreSession()
+        XCTAssertTrue(app.bottomPanelVisible, "the session was not restored")
         app.saveSession()
         XCTAssertNotNil(try? Data(contentsOf: session))
         XCTAssertNotEqual(try? Data(contentsOf: session), earlier)
     }
 
-    private func draftNames() throws -> [String] {
-        let object = try JSONSerialization.jsonObject(with: Data(contentsOf: session)) as? [String: Any]
-        return (object?["docs"] as? [[String: Any]] ?? []).compactMap { $0["draft"] as? String }
+    private func saved() throws -> [String: Any] {
+        try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: session)) as? [String: Any])
+    }
+
+    private func savedEntry(of document: Document) throws -> [String: Any] {
+        try XCTUnwrap((saved()["docs"] as? [[String: Any]])?.first { $0["id"] as? String == document.id.uuidString })
+    }
+
+    private func edit(_ document: Document, to text: String) {
+        app.controller(for: document).setTextProgrammatic(text)
+        document.isDirty = true
+    }
+
+    private func close(_ document: Document) {
+        document.isDirty = false
+        app.requestClose(document)
+    }
+
+    /// Makes the backup that follows fail to write its draft, and shows that it ran.
+    private func saveWhileDraftsCannotBeSearched() throws {
+        app.sidebarVisible = false
+        try setMode(0, drafts)
+        defer { chmod(drafts.path, 0o700) }
+        app.saveSession()
+        XCTAssertEqual(try saved()["sidebarVisible"] as? Bool, false, "the session was not saved")
+        XCTAssertTrue(isTold("Could not save session backups"), "nothing was said")
     }
 
     /// The session keeps naming the last good draft while the Drafts folder cannot be searched.
     func testTheLastGoodDraftIsStillNamedWhenDraftsCannotBeSearched() throws {
         let document = app.newDocument()
-        defer {
-            document.isDirty = false
-            app.requestClose(document)
-        }
-        app.controller(for: document).setTextProgrammatic("first")
-        document.isDirty = true
+        defer { close(document) }
+        app.sidebarVisible = true
+        edit(document, to: "first")
         app.saveSession()
-        let before = try draftNames()
-        try need(before.count == 1, "expected one draft, found \(before)")
-        try setMode(0, drafts)
-        defer { chmod(drafts.path, 0o755) }
+        let before = try XCTUnwrap(savedEntry(of: document)["draft"] as? String)
+        edit(document, to: "second")
+        try saveWhileDraftsCannotBeSearched()
+        XCTAssertEqual(try savedEntry(of: document)["draft"] as? String, before, "BEHAVIOUR: the session forgot the draft")
+        XCTAssertEqual(try String(contentsOf: drafts.appendingPathComponent(before), encoding: .utf8), "first")
+    }
+
+    /// A draft that a later backup no longer needed is deleted, and must not be named again:
+    /// its entry would also bring back the file it was a draft of.
+    func testADeletedDraftIsNotNamedAgain() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let document = app.newDocument()
+        defer { close(document) }
+        edit(document, to: "first")
+        try need(app.saveAs(document, to: folder.appendingPathComponent("A.txt")), "save as A")
+        edit(document, to: "draft of A")
         app.saveSession()
-        try setMode(0o755, drafts)
-        XCTAssertEqual(try draftNames(), before, "BEHAVIOUR: the session forgot the draft")
-        XCTAssertNotNil(try? Data(contentsOf: drafts.appendingPathComponent(before[0])))
+        let draft = try XCTUnwrap(savedEntry(of: document)["draft"] as? String)
+        try need(app.saveAs(document, to: folder.appendingPathComponent("B.txt")), "save as B")
+        app.saveSession()
+        try need(!FileManager.default.fileExists(atPath: drafts.appendingPathComponent(draft).path), "the draft of A is still there")
+        edit(document, to: "newer edit of B")
+        try saveWhileDraftsCannotBeSearched()
+        let entry = try savedEntry(of: document)
+        XCTAssertNil(entry["draft"], "BEHAVIOUR: the session names a deleted draft")
+        XCTAssertEqual((entry["path"] as? String).map { URL(fileURLWithPath: $0).lastPathComponent }, "B.txt",
+                       "BEHAVIOUR: the session went back to the other file")
     }
 }
