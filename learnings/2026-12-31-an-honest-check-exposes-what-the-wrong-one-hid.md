@@ -10,14 +10,14 @@ three times.
 
 ## Approach that worked
 1. **Make the check honest where the harm is.** At launch, only a confirmed "nothing has this name"
-   counts as no earlier session. Everything else goes to the existing "could not be read" path, which
-   pauses backups and says so.
-2. **Ask about the folder and the file at one moment.** Two lookups by path leave a gap in which the
-   folder can go away. `AppState.isAbsent` opens the folder and looks for the name inside it with
-   `fstatat`.
+   counts as no earlier session. Otherwise the app tries to read the file. If that fails, the
+   existing path pauses backups and says so.
+2. **Look for the file in the folder you opened.** Two lookups by path leave a gap in which the path
+   can stop leading to the folder. `AppState.isAbsent` opens the folder and looks for the name inside
+   it with `fstatat`.
 3. **Notice when findings share a cause.** One finding in each of the three failed rounds was about
    `draftEntries`, which remembers the last draft of each document. The first two were fixed one at a
-   time, and the second fix still left the next case. Then the work stopped, and James chose to split
+   time, and one more case was left. Then the work stopped, and James chose to split
    the draft part off.
 4. **Prove the split with a comparison.** An eval row checks that `saveSession` is identical, line for
    line, to the version before the change. It was run on both versions before it was accepted: it
@@ -28,6 +28,10 @@ In `saveSession` the wrong "no" was hiding another defect. `draftEntries` also k
 already deleted, but while the folder could not be searched, `fileExists` said "no" and they were not
 used. With an honest check, the app could name a deleted draft again, with the file it was a draft
 of. The launch check had no such remembered state behind it.
+
+The opposite mistake is as bad. The fixes made the app forget a draft before it was deleted. If saving
+the session and deleting the draft both failed, it could forget a draft that still existed. No test
+covers that case.
 
 ## What was left out on purpose
 - **Resuming backups in the same run.** The earlier tabs would have to be merged with those opened
