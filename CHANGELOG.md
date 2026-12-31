@@ -1,5 +1,60 @@
 # Changelog
 
+## 2.1.0 — 2026-12-31
+
+Improves file safety and adds checks for changes to approved plugins.
+
+### Saving and opening files
+- Saving keeps symbolic links, hard links, permissions and extended attributes such as Finder
+  tags. Read-only files are refused.
+- Text that does not fit the file's encoding is no longer replaced silently: the app offers to
+  convert to UTF-8, save with losses, or cancel.
+- Files with mixed line endings show "Mixed". The first save asks before converting them, unless
+  you have already chosen an ending in the status bar.
+- UTF-16 files without a byte-order mark are kept that way in most cases. The app may add a mark
+  when saving, to help recognise the encoding on reopening.
+- If a file disappears during a close or quit question, Save stops and keeps the tab open, unless
+  the tab was already marked as missing its file before the questions began.
+- Opening, reloading and restoring files from disk is limited to 50 MB. When you open a file
+  directly, the app asks first if its content looks binary.
+
+### Tabs and sessions
+- Sessions saved by 2.1.0 look for the original file when reopening an unedited tab, even if a
+  link has changed. Older sessions still reopen files by name.
+- A damaged session file is set aside for recovery when possible, and existing drafts are kept.
+
+### Plugins
+- New approvals cover `plugin.json` and the main script. Changes to either normally require another
+  review when the plugin next loads. Approvals from 2.0.0 carry over to the installed code when
+  its permissions match. An untouched bundled plugin can also keep its approval through an
+  update that requests no new permissions.
+- The app updates recognised, unmodified bundled plugins and keeps edited copies. Plugins deleted
+  before this upgrade may return once. After the app records an installation, deleting that
+  plugin keeps it removed.
+- Plugins whose IDs differ only in letter case are refused.
+- Panels without the `network` permission run in WebKit's Lockdown Mode, and the app asks before
+  any panel opens a web link.
+- `net.fetch` uses https only, apart from http to this Mac for development tools.
+
+### Editing and appearance
+- Find Next now moves on between line-start and line-end matches such as `^` and `$`.
+- New look, with new colours, a new icon, and the Iosevka Term and Iosevka Aile fonts included.
+
+### Known issues
+- A document can grow beyond 50 MB when saved. The file remains intact, but NoteClarity cannot
+  reopen it while it exceeds that limit.
+- Hard-linked files, and files whose metadata cannot be copied, are saved in place. A crash or
+  power failure during that write can damage the file.
+- If a plugin changes the text right after a save made while closing a tab, that change can be lost.
+- Opening a file while a Save As question is open can leave two tabs on one file.
+- A session backup taken during a Save As question can temporarily remember a destination you
+  later cancel.
+- Some bookmarks and cursor positions saved by earlier versions may shift in files that have
+  combining characters directly after line endings.
+- The editor has been seen starting scrolled sideways after a relaunch.
+- More findings are tracked in the
+  [December 22 review](https://github.com/Jmeg8r/noteclarity/blob/main/docs/reviews/2026-12-22-adversarial-review.md).
+
 ## 2.0.0 — 2026-07-20
 
 Daily-driver hardening + distribution. Zero third-party dependencies, as ever.
