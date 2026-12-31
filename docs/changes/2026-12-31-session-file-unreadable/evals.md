@@ -1,7 +1,7 @@
 ---
 change: 2026-12-31-session-file-unreadable
-status: draft
-accepted_by:
+status: accepted
+accepted_by: james       # 2026-12-31, in conversation ("Accept evals")
 risk: medium
 note: written 2026-12-31 before any code commit; rows map to the plan's Proof lines; E1 is pinned to 5a072b5, where the suite has 274 tests
 ---
