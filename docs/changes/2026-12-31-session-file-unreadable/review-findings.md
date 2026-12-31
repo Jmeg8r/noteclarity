@@ -2,7 +2,7 @@
 
 Codex round 1 of 8, full review at `fe5b542`: FAIL, 104,980 tokens. The full text is on the PR
 (comments 44439 and 44440). P2-1, P2-2 and P3-2 to P3-4 are answered in `46de4c7`, `4b5e89d` and
-`b58ca20`. P3-1 is answered except that the tests do not wait for a pending delayed save.
+`b58ca20`. P3-1 was answered in part; see round 2.
 
 | ID | Grade | Finding | Suggested fix |
 |---|---|---|---|
@@ -17,3 +17,14 @@ Already on `main` and not part of the verdict. Both are in the findings list and
 - P2 (P2-33): a draft that cannot be read when the session is restored loses its place in the session at the
   next backup. The draft file stays.
 - P3: `DraftBackups.prune` forgets a draft it could not look at, so it is never cleaned up.
+
+## Round 2 of 8
+
+Full review at `ffb4ec1`: FAIL, 126,452 tokens. The full text is on the PR (comment 44451).
+
+| ID | Grade | Finding | Answer |
+|---|---|---|---|
+| P2-1 | P2, caused by this change | A draft that a backup found missing stays remembered if that backup cannot save the session, and can be named by a later one | Fixed: the app forgets the draft when it finds it missing. `testADraftSeenToBeGoneIsNotNamedAgain` |
+| P3-1 | P3 | The tests leave drafts, a failure state and a pending delayed save behind | The tests now end with a backup, which clears the first two. A pending delayed save is not cancelled, and drafts from before a test are not kept |
+| P3-2 | P3 | The deleted-draft test changes the recent files | Put back after each test |
+| P3-3 | P3 | The deleted-draft test could take the backup before for the last one | The test now stops if the session before has the same sidebar state |

@@ -14,8 +14,8 @@ linear: APPS-110
   - `restoreSession` uses it instead of `fileExists` (R1). It also ends an earlier pause first, so
     each restore decides for itself. The app restores once per launch; this matters for the tests.
   - `saveSession` uses it for the last good draft (R2), and forgets a draft
-    before deleting it.
-- `NoteClarityTests/SessionFileTests.swift`: new, eight tests.
+    before deleting it or once it is seen to be gone.
+- `NoteClarityTests/SessionFileTests.swift`: new, nine tests.
 - `README.md`: the recovery paragraph names the case.
 - `docs/reviews/2026-12-22-adversarial-review.md`: mark P2-31.
 
@@ -61,3 +61,10 @@ From Codex round 1 on PR 43:
   test covers that moment; the tests cover the folder's states before and after it.
 - The tests put back folder modes, panels and messages, and check that the backup they are about
   really ran.
+
+From Codex round 2 on PR 43:
+- **A draft seen to be gone could still return**, if the backup that noticed it could not save the
+  session. Same cause as in round 1, so the rule now covers both ways the app learns that a draft is
+  gone: it deleted the draft, or it looked and found nothing. Tested by
+  `testADraftSeenToBeGoneIsNotNamedAgain`, which fails on `ffb4ec1`.
+- The tests also put back the recent files, and end with a backup that deletes their drafts.
