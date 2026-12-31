@@ -363,6 +363,14 @@ Read in the code, not reproduced in the app unless an entry says so.
 - **P2-32 (APPS-111) Find Next can skip a zero-length match inside a composed character**, because
   it moves on by a whole composed character (`Search.swift`).
 
+Open, reported by Codex round 1 on PR 43 as already on `main`. Read in the code, not reproduced.
+
+- **P2-33 (APPS-113) A draft that cannot be read at launch loses its place in the session.** The app
+  says so, but does not remember the draft, so a later backup no longer names it (`AppState.swift`,
+  `restoreSession`). The draft file stays in `Drafts/`.
+- Also from that round, P3: `DraftBackups.prune` forgets a draft it could not look at, so that
+  file is never cleaned up.
+
 ## Found in the old checkout, already fixed on `main`
 
 Confirmed on `a3e73f2` unless noted. They are fixed between `a3e73f2` and `9c09dc0`; which of

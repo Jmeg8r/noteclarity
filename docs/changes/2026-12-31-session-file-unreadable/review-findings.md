@@ -1,7 +1,8 @@
 # Review findings: session-file-unreadable (PR 43)
 
 Codex round 1 of 8, full review at `fe5b542`: FAIL, 104,980 tokens. The full text is on the PR
-(comment 44440). Nothing below is fixed yet.
+(comments 44439 and 44440). P2-1, P2-2 and P3-2 to P3-4 are answered in `46de4c7`, `4b5e89d` and
+`b58ca20`. P3-1 is answered except that the tests do not wait for a pending delayed save.
 
 | ID | Grade | Finding | Suggested fix |
 |---|---|---|---|
@@ -12,7 +13,7 @@ Codex round 1 of 8, full review at `fe5b542`: FAIL, 104,980 tokens. The full tex
 | P3-3 | P3 | The draft test can pass without a second save | Check that the save committed, the message, and the draft's text |
 | P3-4 | P3 | `intent.md` says the next backup replaces the session; it can, if access has returned | Say "can" |
 
-Already on `main`, not part of the verdict and not recorded in the findings list yet:
-- P2: a draft that cannot be read when the session is restored loses its place in the session at the
+Already on `main` and not part of the verdict. Both are in the findings list and APPS-113:
+- P2 (P2-33): a draft that cannot be read when the session is restored loses its place in the session at the
   next backup. The draft file stays.
 - P3: `DraftBackups.prune` forgets a draft it could not look at, so it is never cleaned up.
