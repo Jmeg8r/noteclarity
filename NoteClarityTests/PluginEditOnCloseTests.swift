@@ -10,13 +10,17 @@ final class PluginEditOnCloseTests: XCTestCase {
     private let app = AppState.shared
     private let pluginID = "nc.fixture.saved"
     private let enabledKey = "nc.plugin.enabled"
-    private let recentsKey = "nc.recentFiles"
+    /// Every preference that loading the plugin or opening a file writes.
+    private var preferenceKeys: [String] { [enabledKey, "nc.plugin.grants.v2", "nc.pluginFolderIDs", "nc.recentFiles"] }
     /// Set last in setup. nil means setup failed, and teardown has nothing of its own to undo.
     private var folder: URL?
     private var originalPluginsDirectory: URL!
     private var originalAskSave: ((Document) -> AppState.SaveChoice)!
-    private var originalEnabled: [String: Any]?
-    private var recents: (shown: [String], stored: [String]?) = ([], nil)
+    private var preferences: [String: Any] = [:]
+    private var recentFiles: [String] = []
+    /// The app's own tabs are set aside, so that a test sees and closes only its own.
+    private var tabs: (documents: [Document], active: UUID?) = ([], nil)
+    private var panels = (sidebar: true, right: false, bottom: false)
     private var find: (options: SearchOptions, scope: NSRange?, zeroLength: Int?)!
     private var shown: Set<UUID> = []
     /// How often the plugin heard the saved event, and what else happens at that moment.
@@ -47,29 +51,32 @@ final class PluginEditOnCloseTests: XCTestCase {
         try FileManager.default.createDirectory(at: created.appendingPathComponent("plugins"), withIntermediateDirectories: true)
         originalPluginsDirectory = PluginManager.pluginsDirectory
         originalAskSave = app.askSaveBeforeClosing
-        originalEnabled = AppProfile.defaults.dictionary(forKey: enabledKey)
-        recents = (app.recentFiles, AppProfile.defaults.stringArray(forKey: recentsKey))
+        for key in preferenceKeys { preferences[key] = AppProfile.defaults.object(forKey: key) }
+        recentFiles = app.recentFiles
+        tabs = (app.documents, app.activeID)
+        panels = (app.sidebarVisible, app.rightPanelVisible, app.bottomPanelVisible)
         find = (app.findState.options, app.findState.scopeRange, app.findState.lastZeroLengthMatchLocation)
         shown = Set(app.toasts.map(\.id))
         folder = try FileSaver.target(of: created)
         PluginManager.pluginsDirectory = folder!.appendingPathComponent("plugins")
+        app.documents = []
+        app.newDocument()
     }
 
     override func tearDownWithError() throws {
         guard let folder else { return }
         app.plugins.unloadAll()
-        PluginManager.pluginsDirectory = originalPluginsDirectory
-        app.plugins.scan()
-        app.plugins.grantStore.removeGrant(for: pluginID)
-        restore(originalEnabled, enabledKey)
         app.askSaveBeforeClosing = originalAskSave
-        for document in ownTabs {
-            document.isDirty = false
-            app.requestClose(document)
-        }
-        // After the tabs are closed: that writes to none of these, but changes the Find state.
-        app.recentFiles = recents.shown
-        restore(recents.stored, recentsKey)
+        for document in app.documents { document.fileWatcher = nil }
+        app.documents = tabs.documents
+        if let active = tabs.documents.first(where: { $0.id == tabs.active }) { app.activate(active) }
+        PluginManager.pluginsDirectory = originalPluginsDirectory
+        restorePreferences()   // the enabled plugins, for the scan
+        app.plugins.scan()
+        restorePreferences()   // the scan writes the folder IDs
+        app.recentFiles = recentFiles
+        (app.sidebarVisible, app.rightPanelVisible, app.bottomPanelVisible) = panels
+        // After the tab is active again: a change of tab clears the Find state.
         app.findState.options = find.options
         app.findState.scopeRange = find.scope
         app.findState.lastZeroLengthMatchLocation = find.zeroLength
@@ -79,8 +86,14 @@ final class PluginEditOnCloseTests: XCTestCase {
         try FileManager.default.removeItem(at: folder)
     }
 
-    private func restore(_ value: Any?, _ key: String) {
-        if let value { AppProfile.defaults.set(value, forKey: key) } else { AppProfile.defaults.removeObject(forKey: key) }
+    private func restorePreferences() {
+        for key in preferenceKeys {
+            if let value = preferences[key] {
+                AppProfile.defaults.set(value, forKey: key)
+            } else {
+                AppProfile.defaults.removeObject(forKey: key)
+            }
+        }
     }
 
     // MARK: Helpers
@@ -144,7 +157,7 @@ final class PluginEditOnCloseTests: XCTestCase {
         expect(app.documents.contains { $0.id == document.id }, true, "the tab stays open", line: line)
         expect(document.currentText, "edited\nby plugin", "the plugin's edit is in it", line: line)
         expect(document.isDirty, true, "it counts as unsaved", line: line)
-        expect(isTold(file, "changed again"), true, "a message says why", line: line)
+        expect(isTold(file, "unsaved changes again"), true, "a message says why", line: line)
     }
 
     private func isTold(_ file: URL, _ text: String) -> Bool {
@@ -159,30 +172,31 @@ final class PluginEditOnCloseTests: XCTestCase {
         app.askSaveBeforeClosing = { _ in .save }
         app.requestClose(document)
         expectKept(document, file)
-        guard ownTabs.contains(where: { $0.id == document.id }) else { return }
+        try need(heard == 1, "the plugin did not hear the first save")
+        guard app.documents.contains(where: { $0.id == document.id }) else { return }
         // The plugin has nothing left to add, so the same answer now closes the tab.
         app.requestClose(document)
         expect(contents(file), "edited\nby plugin", "a second close saves the plugin's edit")
         expect(ownTabs.count, 0, "and closes the tab")
+        try need(heard == 2, "the plugin did not hear the second save")
     }
 
     func testClosingOthersKeepsATabThatAPluginEditedOnSave() throws {
         try load(formatter)
         let (one, first) = try openEdited("one.txt")
         let (keep, kept) = try openEdited("keep.txt")
-        try need(app.documents.filter(\.isDirty).count == 2, "another tab is dirty too")
         var asked: [UUID] = []
         app.askSaveBeforeClosing = { asked.append($0.id); return .save }
         app.closeOthers(keeping: keep)
         try need(asked == [one.id], "the question was not asked once, about the other tab")
         expectKept(one, first)
+        expect(Set(app.documents.map(\.id)), [one.id, keep.id], "both tabs are open")
         try need(keep.currentText == "edited" && keep.isDirty && contents(kept) == "saved", "the kept tab was touched")
     }
 
     func testQuittingStopsForATabThatAPluginEditedOnSave() throws {
         try load(formatter)
         let (document, file) = try openEdited("a.txt")
-        try need(app.documents.filter(\.isDirty).count == 1, "another tab is dirty too")
         app.askSaveBeforeClosing = { _ in .save }
         expect(app.handleTermination() == .terminateCancel, true, "the quit stops")
         expectKept(document, file)
@@ -201,8 +215,9 @@ final class PluginEditOnCloseTests: XCTestCase {
         app.requestClose(document)
         try need(heard == 1 && document.fileState == .missing, "the file did not go away during the save")
         expect(ownTabs.map(\.currentText), ["edited"], "the tab stays open with its text")
-        expect(isTold(file, "no longer there"), true, "a message says that the file is gone")
-        expect(isTold(file, "changed again"), false, "no message speaks of a change")
+        expect(document.isDirty, true, "the text counts as unsaved, so it is backed up")
+        expect(isTold(file, "cannot be found"), true, "a message says that the file was not found")
+        expect(isTold(file, "unsaved changes again"), false, "no message speaks of a change")
     }
 
     /// Controls: without an edit in the event, or without a save, nothing holds the tab.
@@ -221,6 +236,7 @@ final class PluginEditOnCloseTests: XCTestCase {
         let (document, file) = try openEdited("a.txt")
         app.askSaveBeforeClosing = { _ in .dontSave }
         app.requestClose(document)
+        try need(heard == 0, "something was saved")
         expect(contents(file), "saved", "nothing is written")
         expect(ownTabs.count, 0, "the tab closes")
     }
@@ -228,7 +244,6 @@ final class PluginEditOnCloseTests: XCTestCase {
     func testQuittingWithoutAPluginEditGoesOn() throws {
         try load(reader)
         let (_, file) = try openEdited("a.txt")
-        try need(app.documents.filter(\.isDirty).count == 1, "another tab is dirty too")
         app.askSaveBeforeClosing = { _ in .save }
         expect(app.handleTermination() == .terminateNow, true, "the quit goes on")
         try need(heard == 1, "the plugin did not hear the save")
