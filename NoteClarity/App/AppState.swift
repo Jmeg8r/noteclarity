@@ -1248,12 +1248,16 @@ final class AppState: ObservableObject {
                     draftEntries[d.id] = entry
                 } catch {
                     failures.append("draft for \(d.displayName): \(error.localizedDescription)")
-                    if let previous = draftEntries[d.id], let draft = previous.draft,
-                       !Self.isAbsent(Self.draftsDirectory.appendingPathComponent(draft)) {
-                        // This cycle's write failed; keep the previous backup, with the
-                        // file, encoding and endings it was made with. The document may
-                        // have moved to another file since.
-                        entry = previous
+                    if let previous = draftEntries[d.id], let draft = previous.draft {
+                        if Self.isAbsent(Self.draftsDirectory.appendingPathComponent(draft)) {
+                            // Gone for good, also when a later backup cannot look.
+                            draftEntries[d.id] = nil
+                        } else {
+                            // This cycle's write failed; keep the previous backup, with the
+                            // file, encoding and endings it was made with. The document may
+                            // have moved to another file since.
+                            entry = previous
+                        }
                     }
                 }
             }
