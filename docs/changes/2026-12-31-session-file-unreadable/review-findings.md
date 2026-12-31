@@ -28,3 +28,14 @@ Full review at `ffb4ec1`: FAIL, 126,452 tokens. The full text is on the PR (comm
 | P3-1 | P3 | The tests leave drafts, a failure state and a pending delayed save behind | The tests now end with a backup, which clears the first two. A pending delayed save is not cancelled, and drafts from before a test are not kept |
 | P3-2 | P3 | The deleted-draft test changes the recent files | Put back after each test |
 | P3-3 | P3 | The deleted-draft test could take the backup before for the last one | The test now stops if the session before has the same sidebar state |
+
+## Round 3 of 8
+
+Full review at `6be1026`: FAIL, 151,581 tokens. The full text is on the PR (comment 44465). It found
+no remaining defect in the launch part (R1).
+
+| ID | Grade | Finding | Answer |
+|---|---|---|---|
+| P2-1 | P2, caused by this change | A draft is forgotten before it is deleted. If the session cannot be saved and the deletion fails too, a draft that still exists is no longer named | Split out: P2-34 (APPS-114). `saveSession` goes back to how it was, which also takes back the answers to P2-1 of rounds 1 and 2 |
+| P3-1 | P3 | The tests can change the active tab and Find in Selection | To be answered with the split |
+| P3-2 | P3 | The red run leaves a draft in its scratch profile | Gone with the draft tests |
