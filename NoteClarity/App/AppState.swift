@@ -1120,10 +1120,17 @@ final class AppState: ObservableObject {
 
     // MARK: Toasts
 
+    /// Variable only so tests can shorten it.
+    var toastSeconds = 3.5
+    /// Variable only so tests can go back to the time before the window.
+    var mainWindowHasAppeared = false
+
+    func mainWindowAppeared() {}
+
     func showToast(_ text: String) {
         let toast = Toast(text: text)
         withAnimation { toasts.append(toast) }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3.5) { [weak self] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + toastSeconds) { [weak self] in
             _ = withAnimation { self?.toasts.removeAll { $0.id == toast.id } }
         }
     }
