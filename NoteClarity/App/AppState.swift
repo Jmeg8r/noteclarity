@@ -172,12 +172,14 @@ final class AppState: ObservableObject {
 
     /// True only if the folder can be reached and nothing in it has this name.
     /// `fileExists` also says no when it was not allowed to look, and a folder that
-    /// is a link to a disk that is not connected seems to hold nothing.
+    /// is a link to a disk that is not connected seems to hold nothing. The name is
+    /// looked up in the folder as opened, so both answers are about the same folder.
     private static func isAbsent(_ url: URL) -> Bool {
-        var isFolder: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: url.deletingLastPathComponent().path, isDirectory: &isFolder),
-              isFolder.boolValue else { return false }
-        do { return try FileStamp.of(url) == nil } catch { return false }
+        let folder = Darwin.open(url.deletingLastPathComponent().path, O_SEARCH)
+        guard folder >= 0 else { return false }
+        defer { Darwin.close(folder) }
+        var info = stat()
+        return fstatat(folder, url.lastPathComponent, &info, AT_SYMLINK_NOFOLLOW) != 0 && errno == ENOENT
     }
 
     // MARK: Editor controllers
@@ -1280,7 +1282,10 @@ final class AppState: ObservableObject {
         // retries do not pile up.
         let current = Set(docs.compactMap(\.draft))
         if sessionCommitted { committedDrafts = current }
-        do { try draftBackups.prune(keeping: committedDrafts.union(current)) }
+        let kept = committedDrafts.union(current)
+        // The others are about to be deleted, so no later backup may fall back to them.
+        draftEntries = draftEntries.filter { $0.value.draft.map(kept.contains) ?? false }
+        do { try draftBackups.prune(keeping: kept) }
         catch { failures.append("draft cleanup: \(error.localizedDescription)") }
         if failures.isEmpty {
             sessionPersistenceFailing = false
