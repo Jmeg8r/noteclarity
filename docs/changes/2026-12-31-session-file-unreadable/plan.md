@@ -9,12 +9,13 @@ linear: APPS-110
 
 ## Files that change
 - `NoteClarity/App/AppState.swift`
-  - New `isAbsent`: the folder can be reached, and `FileStamp.of` confirms that nothing in it has
-    the name.
+  - New `isAbsent`: the folder can be opened, and a lookup inside it confirms that nothing in it
+    has the name.
   - `restoreSession` uses it instead of `fileExists` (R1). It also ends an earlier pause first, so
     each restore decides for itself. The app restores once per launch; this matters for the tests.
-  - `saveSession` uses it for the last good draft (R2).
-- `NoteClarityTests/SessionFileTests.swift`: new, seven tests.
+  - `saveSession` uses it for the last good draft (R2), and forgets a draft
+    before deleting it.
+- `NoteClarityTests/SessionFileTests.swift`: new, eight tests.
 - `README.md`: the recovery paragraph names the case.
 - `docs/reviews/2026-12-22-adversarial-review.md`: mark P2-31.
 
@@ -37,7 +38,7 @@ none
 
 ## Proof
 - P1: the tests that describe the finding fail on the code before the change, on behaviour.
-- P2: all seven new tests pass.
+- P2: all new tests pass.
 - P3: the full suite passes and is not smaller.
 - P4: the findings list and the README say what the app does.
 - P5: Codex passes the full pull request.
@@ -49,4 +50,14 @@ none
   and its callers handle an unreachable folder themselves.
 
 ## Deviations
-None yet.
+From Codex round 1 on PR 43:
+- **A deleted draft could return to the session.** The app remembered the last draft of each
+  document even after deleting it. Once "could not look" no longer counted as "gone", that entry
+  could be used again, with the file it was a draft of. `saveSession` now forgets it. Tested by
+  `testADeletedDraftIsNotNamedAgain`, which fails on `fe5b542`. It is not in `check-red.sh`: the
+  defect came with this change, so the test passes on `5a072b5`.
+- **The folder and the file were looked up one after the other.** If the folder went away in
+  between, the file counted as absent. `isAbsent` now opens the folder and looks inside it. No
+  test covers that moment; the tests cover the folder's states before and after it.
+- The tests put back folder modes, panels and messages, and check that the backup they are about
+  really ran.

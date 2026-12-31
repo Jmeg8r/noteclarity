@@ -24,7 +24,7 @@ Source: finding P2-31 in `docs/reviews/2026-12-22-adversarial-review.md` (James,
 ## Problem
 The README says that session backups pause when the session file cannot be read. At launch the app
 first asks whether the file exists, and takes "could not look" as "no". It then starts without
-tabs, says nothing, and the next backup replaces the earlier session.
+tabs and says nothing, and a later backup can replace the earlier session if access has returned.
 
 Reproduced with tests on `main` at `5a072b5`:
 - the app's folder cannot be searched at launch, and can be later;
