@@ -1,3 +1,4 @@
+import JavaScriptCore
 import XCTest
 @testable import NoteClarity
 
@@ -9,17 +10,24 @@ final class PluginEditOnCloseTests: XCTestCase {
     private let app = AppState.shared
     private let pluginID = "nc.fixture.saved"
     private let enabledKey = "nc.plugin.enabled"
-    private var pluginFolder: URL { PluginManager.pluginsDirectory.appendingPathComponent(pluginID, isDirectory: true) }
+    private let recentsKey = "nc.recentFiles"
     /// Set last in setup. nil means setup failed, and teardown has nothing of its own to undo.
     private var folder: URL?
+    private var originalPluginsDirectory: URL!
     private var originalAskSave: ((Document) -> AppState.SaveChoice)!
     private var originalEnabled: [String: Any]?
+    private var recents: (shown: [String], stored: [String]?) = ([], nil)
+    private var find: (options: SearchOptions, scope: NSRange?, zeroLength: Int?)!
     private var shown: Set<UUID> = []
+    /// How often the plugin heard the saved event, and what else happens at that moment.
+    private var heard = 0
+    private var onSaved: (() -> Void)?
 
     /// Adds one line the first time a text is saved, as a formatter would, and none after that.
     private let formatter = """
         module.exports.activate = function () {
             noteclarity.events.on("document.saved", function () {
+                heard();
                 var text = noteclarity.editor.getText();
                 if (text.indexOf("by plugin") < 0) { noteclarity.editor.setText(text + "\\nby plugin"); }
             });
@@ -28,33 +36,51 @@ final class PluginEditOnCloseTests: XCTestCase {
     /// Hears the same event and only reads.
     private let reader = """
         module.exports.activate = function () {
-            noteclarity.events.on("document.saved", function () { noteclarity.editor.getText(); });
+            noteclarity.events.on("document.saved", function () { heard(); noteclarity.editor.getText(); });
         };
         """
 
     override func setUpWithError() throws {
         try need(AppProfile.isIsolated, "NOTECLARITY_SUPPORT_DIR is not set, so this would touch the real profile")
+        try need(app.plugins.instances.isEmpty, "another plugin is loaded")
         let created = FileManager.default.temporaryDirectory.appendingPathComponent("nc-plugin-close-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: created, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: created.appendingPathComponent("plugins"), withIntermediateDirectories: true)
+        originalPluginsDirectory = PluginManager.pluginsDirectory
         originalAskSave = app.askSaveBeforeClosing
         originalEnabled = AppProfile.defaults.dictionary(forKey: enabledKey)
+        recents = (app.recentFiles, AppProfile.defaults.stringArray(forKey: recentsKey))
+        find = (app.findState.options, app.findState.scopeRange, app.findState.lastZeroLengthMatchLocation)
         shown = Set(app.toasts.map(\.id))
         folder = try FileSaver.target(of: created)
+        PluginManager.pluginsDirectory = folder!.appendingPathComponent("plugins")
     }
 
     override func tearDownWithError() throws {
         guard let folder else { return }
-        try? FileManager.default.removeItem(at: pluginFolder)
+        app.plugins.unloadAll()
+        PluginManager.pluginsDirectory = originalPluginsDirectory
+        app.plugins.scan()
         app.plugins.grantStore.removeGrant(for: pluginID)
-        AppProfile.defaults.set(originalEnabled, forKey: enabledKey)
-        app.plugins.reload()
+        restore(originalEnabled, enabledKey)
         app.askSaveBeforeClosing = originalAskSave
         for document in ownTabs {
             document.isDirty = false
             app.requestClose(document)
         }
+        // After the tabs are closed: that writes to none of these, but changes the Find state.
+        app.recentFiles = recents.shown
+        restore(recents.stored, recentsKey)
+        app.findState.options = find.options
+        app.findState.scopeRange = find.scope
+        app.findState.lastZeroLengthMatchLocation = find.zeroLength
+        // So that the session on disk names no file or draft of this test.
+        app.saveSession()
         app.toasts.removeAll { !shown.contains($0.id) }
         try FileManager.default.removeItem(at: folder)
+    }
+
+    private func restore(_ value: Any?, _ key: String) {
+        if let value { AppProfile.defaults.set(value, forKey: key) } else { AppProfile.defaults.removeObject(forKey: key) }
     }
 
     // MARK: Helpers
@@ -73,22 +99,25 @@ final class PluginEditOnCloseTests: XCTestCase {
         return app.documents.filter { $0.url?.path.hasPrefix(prefix) == true }
     }
 
-    /// Installs a plugin with the approval already given, so that no question is asked.
+    /// Loads a plugin with the approval already given, so that no question is asked.
     private func load(_ source: String) throws {
-        try FileManager.default.createDirectory(at: pluginFolder, withIntermediateDirectories: true)
-        let main = pluginFolder.appendingPathComponent("main.js")
+        let home = PluginManager.pluginsDirectory.appendingPathComponent(pluginID)
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        let main = home.appendingPathComponent("main.js")
         try Data(source.utf8).write(to: main)
         let permissions = ["editor.read", "editor.write"]
         let manifest: [String: Any] = ["id": pluginID, "name": "Fixture", "version": "1.0.0", "apiVersion": "1.0",
                                        "main": "main.js", "permissions": permissions]
-        try JSONSerialization.data(withJSONObject: manifest).write(to: pluginFolder.appendingPathComponent("plugin.json"))
-        let identity = try XCTUnwrap(PluginIdentity.digest(directory: pluginFolder, mainURL: main))
+        try JSONSerialization.data(withJSONObject: manifest).write(to: home.appendingPathComponent("plugin.json"))
+        app.plugins.scan()
+        let record = try XCTUnwrap(app.plugins.records.first { $0.manifest.id == pluginID })
+        let validated = try XCTUnwrap(record.validated)
+        let identity = try XCTUnwrap(PluginIdentity.digest(directory: validated.directory, mainURL: validated.mainURL))
         app.plugins.grantStore.setGrant(PluginGrant(permissions: Set(permissions), identity: identity), for: pluginID)
-        var enabled = originalEnabled ?? [:]
-        enabled[pluginID] = true
-        AppProfile.defaults.set(enabled, forKey: enabledKey)
-        app.plugins.reload()
-        try need(app.plugins.instances[pluginID] != nil, "the plugin did not load")
+        app.plugins.setEnabled(record.id, true)
+        let context = try XCTUnwrap(app.plugins.instances[pluginID]?.context)
+        let hear: @convention(block) () -> Void = { [unowned self] in heard += 1; onSaved?() }
+        context.setObject(hear, forKeyedSubscript: "heard" as NSString)
     }
 
     /// Opens a file and changes its text, so that closing it asks.
@@ -115,8 +144,11 @@ final class PluginEditOnCloseTests: XCTestCase {
         expect(app.documents.contains { $0.id == document.id }, true, "the tab stays open", line: line)
         expect(document.currentText, "edited\nby plugin", "the plugin's edit is in it", line: line)
         expect(document.isDirty, true, "it counts as unsaved", line: line)
-        expect(app.toasts.contains { !shown.contains($0.id) && $0.text.contains(file.lastPathComponent) && $0.text.contains("changed again") },
-               true, "a message says why", line: line)
+        expect(isTold(file, "changed again"), true, "a message says why", line: line)
+    }
+
+    private func isTold(_ file: URL, _ text: String) -> Bool {
+        app.toasts.contains { !shown.contains($0.id) && $0.text.contains(file.lastPathComponent) && $0.text.contains(text) }
     }
 
     // MARK: P2-30
@@ -127,6 +159,7 @@ final class PluginEditOnCloseTests: XCTestCase {
         app.askSaveBeforeClosing = { _ in .save }
         app.requestClose(document)
         expectKept(document, file)
+        guard ownTabs.contains(where: { $0.id == document.id }) else { return }
         // The plugin has nothing left to add, so the same answer now closes the tab.
         app.requestClose(document)
         expect(contents(file), "edited\nby plugin", "a second close saves the plugin's edit")
@@ -136,10 +169,14 @@ final class PluginEditOnCloseTests: XCTestCase {
     func testClosingOthersKeepsATabThatAPluginEditedOnSave() throws {
         try load(formatter)
         let (one, first) = try openEdited("one.txt")
-        let (keep, _) = try openEdited("keep.txt")
-        app.askSaveBeforeClosing = { _ in .save }
+        let (keep, kept) = try openEdited("keep.txt")
+        try need(app.documents.filter(\.isDirty).count == 2, "another tab is dirty too")
+        var asked: [UUID] = []
+        app.askSaveBeforeClosing = { asked.append($0.id); return .save }
         app.closeOthers(keeping: keep)
+        try need(asked == [one.id], "the question was not asked once, about the other tab")
         expectKept(one, first)
+        try need(keep.currentText == "edited" && keep.isDirty && contents(kept) == "saved", "the kept tab was touched")
     }
 
     func testQuittingStopsForATabThatAPluginEditedOnSave() throws {
@@ -151,12 +188,30 @@ final class PluginEditOnCloseTests: XCTestCase {
         expectKept(document, file)
     }
 
+    /// The tab also stays open if its file goes away just after the save. The message must say
+    /// that, and not speak of a change to the text.
+    func testClosingKeepsATabWhoseFileWentAwayAfterTheSave() throws {
+        try load(reader)
+        let (document, file) = try openEdited("a.txt")
+        onSaved = { [app] in
+            try? FileManager.default.removeItem(at: file)
+            app.recheckAllDocumentsForExternalChanges()
+        }
+        app.askSaveBeforeClosing = { _ in .save }
+        app.requestClose(document)
+        try need(heard == 1 && document.fileState == .missing, "the file did not go away during the save")
+        expect(ownTabs.map(\.currentText), ["edited"], "the tab stays open with its text")
+        expect(isTold(file, "no longer there"), true, "a message says that the file is gone")
+        expect(isTold(file, "changed again"), false, "no message speaks of a change")
+    }
+
     /// Controls: without an edit in the event, or without a save, nothing holds the tab.
     func testClosingAfterASaveThatAPluginOnlyHeardClosesTheTab() throws {
         try load(reader)
         let (document, file) = try openEdited("a.txt")
         app.askSaveBeforeClosing = { _ in .save }
         app.requestClose(document)
+        try need(heard == 1, "the plugin did not hear the save")
         expect(contents(file), "edited", "the user's text is saved")
         expect(ownTabs.count, 0, "the tab closes")
     }
@@ -176,6 +231,7 @@ final class PluginEditOnCloseTests: XCTestCase {
         try need(app.documents.filter(\.isDirty).count == 1, "another tab is dirty too")
         app.askSaveBeforeClosing = { _ in .save }
         expect(app.handleTermination() == .terminateNow, true, "the quit goes on")
+        try need(heard == 1, "the plugin did not hear the save")
         expect(contents(file), "edited", "the user's text is saved")
     }
 }

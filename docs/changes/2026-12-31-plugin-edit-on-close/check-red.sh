@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# WHAT: runs this change's six tests against the source before the fix and checks that
+# WHAT: runs six of this change's seven tests against the source before the fix and checks that
 #       three fail there while the three controls pass.
 # WHY: exit 65 alone also means "did not compile", so this checks which tests failed; and
 #      it takes the test file from a commit, so the tests it proves red are the ones that ship.
