@@ -11,8 +11,9 @@ when closing a tab, the app closed the tab straight afterwards and the edit was 
    returns, so its "true" does not mean that the document is still saved. `saveBeforeClosing` checks
    `isDirty` after it. Closing and quitting both call it, so the check exists once.
 2. **Reproduce with a real plugin and no clicks.** The tests write a plugin into their own folder,
-   store its approval through `grantStore`, then use `scan()` and `setEnabled`. A Swift block set in
-   the plugin's `context` counts the events and can act at that moment.
+   call `scan()`, store approval for its validated identity through `grantStore`, then call
+   `setEnabled`. They replace `askSaveBeforeClosing` with a closure that gives the answer. A Swift
+   block set in the plugin's `context` counts the events and can act at that moment.
 3. **Set the app's own tabs aside in the tests.** `app.documents` is replaced during a test and put
    back afterwards, so Close Others and quit see only the test's tabs.
 
@@ -21,7 +22,7 @@ The check itself was right from the first version. Codex failed it twice, and th
 were about what the user is told:
 - "Changed again by a plugin" was wrong when the new file could not be found.
 - "Its file is no longer there" and "was changed again" were still too much. A failed look at the
-  file marks a tab as unsaved too, and a file in a closed folder still exists.
+  file marks a tab as unsaved too, and a file can still exist in a folder the app cannot search.
 - The final messages say that the file cannot be found now, or that the document counts as unsaved
   again. Both follow from the state that the code tests.
 
