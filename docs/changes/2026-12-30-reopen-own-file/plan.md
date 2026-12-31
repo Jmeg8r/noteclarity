@@ -14,7 +14,8 @@ linear: APPS-104
   - New `reopen` picks the file by R1 to R3, reads it once, compares it with the one that was
     found, and returns the name the tab gets.
   - The active tab is restored by document, not by position.
-- `NoteClarityTests/SessionReopenTests.swift`: new, twelve tests.
+- `NoteClarityTests/SessionReopenTests.swift`: new, twelve tests, and `SessionReopenReviewTests`
+  in the same file for cases from the reviews.
 - `README.md`: the Session row says which file a tab comes back with.
 - `docs/reviews/2026-12-22-adversarial-review.md`: mark P2-11.
 
@@ -33,6 +34,9 @@ linear: APPS-104
 - At the recorded path the inode alone counts, because a disk can get another device number when
   it is mounted again. A different disk with the same path and the same inode number would be
   taken for the same file.
+- Away from the recorded path the device number has to match too. If a file was moved, its link was
+  pointed at the new place, and its disk also got another number, the tab is skipped with a message,
+  where `main` would have reopened it.
 
 ## Agent pattern
 none
@@ -53,3 +57,8 @@ none
   the app was closed would not be reopened once the disk has another number.
 
 ## Deviations
+- After Codex round 1 on PR 38: the recorded path is compared as a file, not as text, so a file saved
+  anew with other capitals is reopened. The message about the file's own name is shown after all
+  tabs are restored, and only if the tab is there. The README said more about files of other tabs
+  than R2 does. Two tests for these are in their own class, because the accepted evals count the
+  tests of the first one.

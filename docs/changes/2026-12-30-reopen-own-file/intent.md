@@ -38,14 +38,17 @@ For a tab without unsaved edits, when the session recorded its file and that fil
   takes the file's own name and a message says so.
 - **R2** If its own file is at neither place, a file saved anew at the recorded path is reopened
   when the opened name still leads to that path. A file there that has other hard links, or that
-  another tab in the session recognises as its own, is a different file and is not taken.
+  another tab in the session found as its own (R1), is a different file and is not taken.
 - **R3** Otherwise the tab is not reopened and a message says so. That includes an own file that is
   found but cannot be read: no other file is shown for it.
 - **R4** The tab that was active is active again if it was reopened.
 - **R5** A session that did not record the file or its version reopens tabs by name, as before.
 
 ## Not in this change
-- Tabs with unsaved edits. They keep their text and their recorded file, as before.
+- Tabs with unsaved edits. They keep their text and their recorded file, as before. If the saved
+  text cannot be read, the tab falls back to its file, as before, which is now found by R1 to R3.
+- Two files that exchanged names while the app was closed. Neither tab finds its own file, so each
+  shows the file its name leads to, as before.
 - A running app: what a tab, Copy Path and Reveal in Finder do when a link is redirected while
   the tab is open.
 - Finding a file that was moved to a place neither the name nor the recorded path leads to.

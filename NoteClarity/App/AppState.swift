@@ -1293,6 +1293,7 @@ final class AppState: ObservableObject {
         let ownFiles = state.docs.map(ownFile(of:))
         let claimed = ownFiles.compactMap { $0?.identity }
         var active: Document?
+        var notices: [(id: UUID, text: String)] = []
         for (index, entry) in state.docs.enumerated() {
             var document: Document?
             var draftText: String?
@@ -1320,8 +1321,8 @@ final class AppState: ObservableObject {
                 }
                 if let document { draftEntries[document.id] = entry }
             } else if let path = entry.path {
-                guard let (snapshot, url) = reopen(entry, named: URL(fileURLWithPath: path),
-                                                   own: ownFiles[index], claimed: claimed) else { continue }
+                guard let (snapshot, url, notice) = reopen(entry, named: URL(fileURLWithPath: path),
+                                                           own: ownFiles[index], claimed: claimed) else { continue }
                 let decoded = FileEncoding.decode(snapshot.data)
                 if decoded.hadDecodingErrors {
                     showToast("\(url.lastPathComponent) contained bytes invalid in its declared encoding — recovered as \(decoded.encoding.displayName).")
@@ -1337,6 +1338,7 @@ final class AppState: ObservableObject {
                                     id: entry.id ?? UUID())
                 document?.bind(to: snapshot.file, disk: snapshot.disk)
                 document?.hasMixedLineEndings = LineEnding.isMixed(in: decoded.text)
+                if let document, let notice { notices.append((document.id, notice)) }
             } else {
                 document = Document(url: nil, text: "",
                                     encoding: FileEncoding(sessionEncoding: entry.encoding, noBOM: entry.noBOM),
@@ -1369,6 +1371,9 @@ final class AppState: ObservableObject {
         rightPanelVisible = state.rightPanelVisible ?? false
         bottomPanelVisible = state.bottomPanelVisible ?? false
 
+        // Said only now, because a draft of the same file takes the place of such a tab.
+        for notice in notices where documents.contains(where: { $0.id == notice.id }) { showToast(notice.text) }
+
         // By document, because entries that were skipped shift the positions.
         if let active, documents.contains(where: { $0.id == active.id }) {
             activate(active)
@@ -1393,24 +1398,27 @@ final class AppState: ObservableObject {
         return (file, stamp.identity)
     }
 
-    /// Reads the file for a tab without a draft, and says which name the tab gets. That is
-    /// the tab's own file wherever it was found. Without one, it is a file saved anew at the
-    /// same path, if the opened name still leads there. As for an open tab
-    /// (`handleExternalChange`), one with other hard links or that belongs to another tab is
-    /// a different file. nil, with a message, when there is neither.
+    /// Reads the file for a tab without a draft. Also returns the name the tab gets, and what
+    /// to tell the user if the tab stays. The file is the tab's own wherever it was found.
+    /// Without one, it is a file saved anew at the same path, if the opened name still leads
+    /// there. As for an open tab (`handleExternalChange`), one with other hard links or that
+    /// belongs to another tab is a different file. nil, with a message, when there is neither.
     private func reopen(_ entry: SessionDoc, named url: URL, own: (file: URL, identity: FileIdentity)?,
-                        claimed: [FileIdentity]) -> (TextFileReader.Snapshot, URL)? {
+                        claimed: [FileIdentity]) -> (TextFileReader.Snapshot, URL, String?)? {
         let name = url.lastPathComponent
         let unreadable = "Could not reopen \(name). Existing drafts are retained for recovery."
         // Without a recorded version (older sessions) nothing can be compared: by name.
         guard let target = entry.target, entry.disk != nil else {
-            if let snapshot = try? TextFileReader.snapshot(url) { return (snapshot, url) }
+            if let snapshot = try? TextFileReader.snapshot(url) { return (snapshot, url, nil) }
             showToast(unreadable)
             return nil
         }
         let named = try? FileSaver.target(of: url)
         var found = own
-        if found == nil, let named, named.path == target, let stamp = try? FileStamp.of(named),
+        // The entry at the recorded path itself, which a link put there is not. Compared as
+        // files, because the same path can be spelled with other capitals now.
+        if found == nil, let named, let stamp = try? FileStamp.of(named),
+           let atPath = try? FileStamp.of(URL(fileURLWithPath: target)), atPath.identity == stamp.identity,
            stamp.links <= 1, !claimed.contains(stamp.identity) {
             found = (named, stamp.identity)
         }
@@ -1424,11 +1432,11 @@ final class AppState: ObservableObject {
             showToast(unreadable)
             return nil
         }
-        if let named, FileSaver.isSameFile(named, snapshot.file) { return (snapshot, url) }
+        if let named, FileSaver.isSameFile(named, snapshot.file) { return (snapshot, url, nil) }
         // The tab takes the file's own name, so that every command that uses the name
         // means the file the tab saves to.
-        showToast("“\(name)” no longer leads to the file this tab had open. Reopened that file: \(snapshot.file.path)")
-        return (snapshot, snapshot.file.standardizedFileURL)   // the form open tabs are named in
+        return (snapshot, snapshot.file.standardizedFileURL,   // the form open tabs are named in
+                "“\(name)” no longer leads to the file this tab had open. Reopened that file: \(snapshot.file.path)")
     }
 
     /// Keeps one tab per file on restore without dropping unsaved text. False
