@@ -8,10 +8,11 @@ Two fixes for cases in which work could be lost.
 - If the saved session cannot be looked at when the app starts, for example because its disk is not
   connected yet, the app no longer treats it as missing. It keeps the session, pauses session backups
   until the next start, and says so. Before, a later backup could replace the session.
-- If a plugin changes the text of the tab being saved in an event that the save sends, for example
-  `document.saved`, before its handler returns, and the save came from closing the tab or quitting,
-  the tab stays open or the quit stops, and a message says why. Before, closing the tab lost the
-  change, and quitting could leave it only in a session draft.
+- If a tab counts as unsaved again as soon as a save made for closing it or for quitting has
+  finished, the tab stays open or the quit stops, and a message says why. This happens when a plugin
+  changes the tab's text after the file is written and before the save finishes, for example in its
+  `document.saved` handler before that handler returns. Before, closing the tab lost such a change,
+  and quitting could leave it only in a session draft.
 - The tab also stays open if the app finds, right after such a save, that its file cannot be found.
 
 ### Known issues
