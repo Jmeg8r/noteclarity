@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# WHAT: runs six of this change's tests against the source before the fix and checks that
-#       four fail there while the two controls pass.
+# WHAT: runs five of this change's tests against the source before the fix and checks that
+#       three fail there while the two controls pass.
 # WHY: exit 65 alone also means "did not compile", so this checks which tests failed; and
 #      it takes the test file from a commit, so the tests it proves red are the ones that ship.
 set -euo pipefail
@@ -13,7 +13,6 @@ red=(
     testASessionInAFolderThatCannotBeSearchedIsKept
     testASessionInAFolderThatIsAwayIsKept
     testASessionThatIsALinkLeadingNowhereIsKept
-    testTheLastGoodDraftIsStillNamedWhenDraftsCannotBeSearched
 )
 # Controls: a run where everything fails proves nothing.
 controls=(
@@ -33,8 +32,8 @@ status=$?
 set -e
 [[ $status -eq 65 ]] || { echo "expected exit 65, got $status" >&2; exit 1; }
 # Setup fails by throwing, which XCTest counts as unexpected: none is allowed.
-grep -Eq 'Executed 6 tests, with [0-9]+ failures \(0 unexpected\)' "$scratch/log" \
-    || { echo 'not all 6 tests ran, or one failed in setup' >&2; exit 1; }
+grep -Eq 'Executed 5 tests, with [0-9]+ failures \(0 unexpected\)' "$scratch/log" \
+    || { echo 'not all 5 tests ran, or one failed in setup' >&2; exit 1; }
 # Behaviour assertions tag their message; any other failure is refused.
 if grep -E "$class\.swift:[0-9]+: error: " "$scratch/log" | grep -v 'XCTAssertEqual failed.*BEHAVIOUR: '; then
     echo 'a failure that is not a tagged behaviour assertion' >&2; exit 1

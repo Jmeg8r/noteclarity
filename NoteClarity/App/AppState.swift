@@ -1248,16 +1248,12 @@ final class AppState: ObservableObject {
                     draftEntries[d.id] = entry
                 } catch {
                     failures.append("draft for \(d.displayName): \(error.localizedDescription)")
-                    if let previous = draftEntries[d.id], let draft = previous.draft {
-                        if Self.isAbsent(Self.draftsDirectory.appendingPathComponent(draft)) {
-                            // Gone for good, also when a later backup cannot look.
-                            draftEntries[d.id] = nil
-                        } else {
-                            // This cycle's write failed; keep the previous backup, with the
-                            // file, encoding and endings it was made with. The document may
-                            // have moved to another file since.
-                            entry = previous
-                        }
+                    if let previous = draftEntries[d.id], let draft = previous.draft,
+                       FileManager.default.fileExists(atPath: Self.draftsDirectory.appendingPathComponent(draft).path) {
+                        // This cycle's write failed; keep the previous backup, with the
+                        // file, encoding and endings it was made with. The document may
+                        // have moved to another file since.
+                        entry = previous
                     }
                 }
             }
@@ -1286,10 +1282,7 @@ final class AppState: ObservableObject {
         // retries do not pile up.
         let current = Set(docs.compactMap(\.draft))
         if sessionCommitted { committedDrafts = current }
-        let kept = committedDrafts.union(current)
-        // The others are about to be deleted, so no later backup may fall back to them.
-        draftEntries = draftEntries.filter { $0.value.draft.map(kept.contains) ?? false }
-        do { try draftBackups.prune(keeping: kept) }
+        do { try draftBackups.prune(keeping: committedDrafts.union(current)) }
         catch { failures.append("draft cleanup: \(error.localizedDescription)") }
         if failures.isEmpty {
             sessionPersistenceFailing = false
