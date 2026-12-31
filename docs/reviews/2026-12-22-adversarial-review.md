@@ -358,7 +358,7 @@ Read in the code, not reproduced in the app unless an entry says so.
   looking again for unsaved edits (`AppState.swift`, `requestClose`). Quit is not checked yet.
   It was P3-13 before.
 - **P2-31 (fixed by PR 43) A session file that cannot be looked at is taken as absent.** The app then
-  starts without tabs and without a warning, and a later backup can replace the old session if
+  starts without the earlier tabs and without a warning, and a later backup can replace the old session if
   access has returned (`AppState.swift`, `restoreSession`). Reproduced with tests in PR 43.
 - **P2-32 (APPS-111) Find Next can skip a zero-length match inside a composed character**, because
   it moves on by a whole composed character (`Search.swift`).
