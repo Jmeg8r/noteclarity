@@ -62,8 +62,8 @@ none
 - P5: Codex passes the full pull request.
 
 ## Options not taken
-- **Merge `fix/session-reopen-p2-11`.** Its rule took any file at the old path, which let one tab
-  take the file of another (Codex round 3 on PR 36). Git also counts it as merged already.
+- **Merge `fix/session-reopen-p2-11`.** Its rule could take a replacement at the old path that
+  belonged to another tab (Codex round 3 on PR 36). Git also counts it as merged already.
 - **Keep the link's name on the tab and change Copy Path and Reveal in Finder.** Every command that
   uses the name would have to know about the difference. With the file's own name none has to.
 - **Require the same device number at the recorded path.** A hard-linked file that was edited while
