@@ -141,6 +141,7 @@ struct MainWindowView: View {
             StatusBarView()
         }
         .overlay(alignment: .bottomTrailing) { toastStack }
+        .onAppear { app.mainWindowAppeared() }
         .toolbar { toolbarContent }
         .navigationTitle(app.activeDocument?.displayName ?? "NoteClarity")
         .navigationSubtitle(app.activeDocument?.url?.deletingLastPathComponent().path ?? "")
