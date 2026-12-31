@@ -256,6 +256,10 @@ interface ExtensionContext {
 Change and selection events are debounced (~250 ms / ~120 ms). All offsets across the
 API are UTF-16 code units — the same units JavaScript strings use.
 
+An edit made in `document.saved` is not part of that save, so the document counts as
+unsaved again. If the save came from the question asked when closing or quitting,
+the tab stays open and a message says why.
+
 ### Panel message protocol
 
 Panels are WKWebViews. All messages must be JSON-serializable.

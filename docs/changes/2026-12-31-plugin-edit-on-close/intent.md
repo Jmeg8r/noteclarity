@@ -6,7 +6,7 @@ author: james
 accepted_by: claude
 linear: APPS-109
 source: conversation
-build: pending
+build: done
 risk: medium
 risk_reason: "Decides whether a tab closes or the app quits after a save, and with it whether text in the tab is lost."
 touches:

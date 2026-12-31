@@ -207,8 +207,8 @@ while it was in review (commits `009457c` to `37cae44`) and have moved since.
 - **P3-12 A plugin's script is read again after its digest is checked**
   (`PluginManager.swift:262-284`, `PluginInstance.swift:80-85`), so a script saved between the
   two reads runs without matching the digest. Reported in round 5; severity mine.
-- **P3-13 is now P2-30 (APPS-109).** A plugin that edits the document on `document.saved` can lose
-  that edit at close.
+- **P3-13 is now P2-30 (fixed by PR 45).** A plugin that edits the document on `document.saved` could
+  lose that edit at close.
 - **P3-14 Replace All reports success even if the text view refuses the change**
   (`Search.swift:174-178`, `EditorController.swift:131-139`). Codex found no ordinary way to
   trigger the refusal. Reported in round 5; severity mine.
@@ -353,10 +353,10 @@ Reproduced at `0966593` with a temporary test.
 Reported by Codex on PR 42 as already on `main`; open unless marked.
 Read in the code, not reproduced in the app unless an entry says so.
 
-- **P2-30 (APPS-109) An edit a plugin makes in its "saved" event is lost when the save came from a
+- **P2-30 (fixed by PR 45) An edit a plugin makes in its "saved" event is lost when the save came from a
   close question.** The save tells plugins before it returns, and the tab is then closed without
-  looking again for unsaved edits (`AppState.swift`, `requestClose`). Quit is not checked yet.
-  It was P3-13 before.
+  looking again for unsaved edits (`AppState.swift`, `requestClose`). Quitting went on in the same
+  way. Reproduced with tests in PR 45. It was P3-13 before.
 - **P2-31 (fixed by PR 43) A session file that cannot be looked at is taken as absent.** The app then
   starts without the earlier tabs and without a warning, and a later backup can replace the old session if
   access has returned (`AppState.swift`, `restoreSession`). Reproduced with tests in PR 43.
