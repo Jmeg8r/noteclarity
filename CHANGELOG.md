@@ -5,9 +5,8 @@
 Improves file safety and adds checks for changes to approved plugins.
 
 ### Saving and opening files
-- Saving a file opened through a symbolic link keeps the link and writes to the file you opened.
-  Hard links, permissions and extended attributes such as Finder tags are kept. Read-only files
-  are refused.
+- Saving keeps symbolic links, hard links, permissions and extended attributes such as Finder
+  tags. Read-only files are refused.
 - Text that does not fit the file's encoding is no longer replaced silently: the app offers to
   convert to UTF-8, save with losses, or cancel.
 - Files with mixed line endings show "Mixed". The first save asks before converting them, unless
@@ -21,10 +20,8 @@ Improves file safety and adds checks for changes to approved plugins.
 
 ### Tabs and sessions
 - Sessions saved by 2.1.0 look for the original file when reopening an unedited tab, even if a
-  link has changed. A file saved anew at the same path may also be reopened. Otherwise the tab
-  is skipped with a message. Older sessions still reopen files by name.
-- A damaged session is kept for recovery, along with existing draft files. If the app cannot read
-  or move the session file, it warns you and pauses automatic session backups for that run.
+  link has changed. Older sessions still reopen files by name.
+- A damaged session file is set aside for recovery when possible, and existing drafts are kept.
 
 ### Plugins
 - New approvals cover `plugin.json` and the main script. Changes to either normally require another
@@ -40,7 +37,7 @@ Improves file safety and adds checks for changes to approved plugins.
 - `net.fetch` uses https only, apart from http to this Mac for development tools.
 
 ### Editing and appearance
-- Find Next no longer sticks on matches of zero length, such as `^` or `$`.
+- Find Next now moves on between line-start and line-end matches such as `^` and `$`.
 - New look, with new colours, a new icon, and the Iosevka Term and Iosevka Aile fonts included.
 
 ### Known issues
@@ -48,6 +45,7 @@ Improves file safety and adds checks for changes to approved plugins.
   reopen it while it exceeds that limit.
 - Hard-linked files, and files whose metadata cannot be copied, are saved in place. A crash or
   power failure during that write can damage the file.
+- If a plugin changes the text right after a save made while closing a tab, that change can be lost.
 - Opening a file while a Save As question is open can leave two tabs on one file.
 - A session backup taken during a Save As question can temporarily remember a destination you
   later cancel.
