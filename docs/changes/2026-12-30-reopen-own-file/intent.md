@@ -12,6 +12,7 @@ risk_reason: "A reopened tab can become a different file, so the next edit and s
 touches:
   - NoteClarity/App/AppState.swift
   - NoteClarity/App/FileSaver.swift
+  - NoteClarity/UI/MainWindowView.swift
   - NoteClarityTests/SessionReopenTests.swift
   - README.md
   - docs/reviews/2026-12-22-adversarial-review.md
@@ -45,6 +46,8 @@ no tab with unsaved edits is restored for the same file (that one is kept instea
   another tab in the session found as its own (R1), is a different file and is not taken.
 - **R3** Otherwise the tab is not reopened and a message says so. That includes an own file that is
   found but cannot be read: no other file is shown for it.
+  A message from startup stays until the main window has appeared, and is then shown for the usual
+  few seconds.
 - **R4** The tab that was active is active again if it was reopened.
 - **R5** A session that did not record the file or its version reopens tabs by name, as before.
 

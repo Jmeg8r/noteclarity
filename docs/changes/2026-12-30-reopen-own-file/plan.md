@@ -15,6 +15,8 @@ linear: APPS-104
     found, and returns the name the tab gets.
   - The active tab is restored by document, not by position.
 - `NoteClarity/App/FileSaver.swift`, `isSameFile`: compares paths by bytes before it compares files.
+- `NoteClarity/App/AppState.swift`, `showToast`, and `NoteClarity/UI/MainWindowView.swift`: messages
+  are counted down from when the main window first appears.
 - `NoteClarityTests/SessionReopenTests.swift`: new, twelve tests, and `SessionReopenReviewTests`
   in the same file for cases from the reviews.
 - `README.md`: the Session row says which file a tab comes back with.
@@ -81,3 +83,5 @@ none
   is compared, so a link left where the file was is followed. `isSameFile` no longer takes two
   spellings of an accented letter for one file when a disk has a file for each; that case was not
   run, because it needs such a disk. The documents use one sentence for the device number.
+- After Codex round 5: messages began to expire while the session was still being restored, before
+  there was a window. They now wait for it.

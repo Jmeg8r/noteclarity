@@ -1125,11 +1125,21 @@ final class AppState: ObservableObject {
     /// Variable only so tests can go back to the time before the window.
     var mainWindowHasAppeared = false
 
-    func mainWindowAppeared() {}
+    /// Messages from startup, such as those about tabs that were not reopened, are only
+    /// counted down from here, when they can be seen.
+    func mainWindowAppeared() {
+        guard !mainWindowHasAppeared else { return }
+        mainWindowHasAppeared = true
+        toasts.forEach(expire)
+    }
 
     func showToast(_ text: String) {
         let toast = Toast(text: text)
         withAnimation { toasts.append(toast) }
+        if mainWindowHasAppeared { expire(toast) }
+    }
+
+    private func expire(_ toast: Toast) {
         DispatchQueue.main.asyncAfter(deadline: .now() + toastSeconds) { [weak self] in
             _ = withAnimation { self?.toasts.removeAll { $0.id == toast.id } }
         }
