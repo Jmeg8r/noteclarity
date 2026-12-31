@@ -157,7 +157,7 @@ final class PluginEditOnCloseTests: XCTestCase {
         expect(app.documents.contains { $0.id == document.id }, true, "the tab stays open", line: line)
         expect(document.currentText, "edited\nby plugin", "the plugin's edit is in it", line: line)
         expect(document.isDirty, true, "it counts as unsaved", line: line)
-        expect(isTold(file, "unsaved changes again"), true, "a message says why", line: line)
+        expect(isTold(file, "counts as unsaved again"), true, "a message says why", line: line)
     }
 
     private func isTold(_ file: URL, _ text: String) -> Bool {
@@ -217,7 +217,7 @@ final class PluginEditOnCloseTests: XCTestCase {
         expect(ownTabs.map(\.currentText), ["edited"], "the tab stays open with its text")
         expect(document.isDirty, true, "the text counts as unsaved, so it is backed up")
         expect(isTold(file, "cannot be found"), true, "a message says that the file was not found")
-        expect(isTold(file, "unsaved changes again"), false, "no message speaks of a change")
+        expect(isTold(file, "counts as unsaved again"), false, "no message speaks of a change")
     }
 
     /// Controls: without an edit in the event, or without a save, nothing holds the tab.

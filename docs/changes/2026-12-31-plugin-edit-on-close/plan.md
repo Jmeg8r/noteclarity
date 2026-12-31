@@ -60,7 +60,7 @@ From Codex round 1 on PR 45:
 
 From Codex round 2 on PR 45:
 - **The messages still said too much.** They now say only what the app knows: the file cannot be found,
-  or the document has unsaved changes again.
+  or the document counts as unsaved again.
 - The tests set the app's own tabs aside, and put back those tabs, the panels, the Find state and the
   four preferences that loading a plugin and opening a file write.
 - One more older defect is P2-38 in the findings list.

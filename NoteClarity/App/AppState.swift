@@ -449,7 +449,7 @@ final class AppState: ObservableObject {
         guard document.isDirty else { return true }
         showToast(document.fileState == .missing
             ? "“\(document.displayName)” was saved, but its file cannot be found now, so it stays open."
-            : "“\(document.displayName)” was saved, but has unsaved changes again, so it stays open.")
+            : "“\(document.displayName)” was saved, but counts as unsaved again, so it stays open.")
         return false
     }
 

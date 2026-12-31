@@ -23,7 +23,7 @@ that the lost edit itself is fixed.
 
 | ID | Grade | Finding | Answer |
 |---|---|---|---|
-| P2-1 | P2, caused by this change | "No longer there" and "was changed again" claim more than the app knows | The messages say that the file cannot be found, or that there are unsaved changes again |
+| P2-1 | P2, caused by this change | "No longer there" and "was changed again" claim more than the app knows | The messages say that the file cannot be found, or that the document counts as unsaved again |
 | P2-2 | P2, caused by this change | `plan.md` said that the tests put back the preferences, but two were left out | All four are saved before each test and put back after it |
 | P3-1 | P3 | The Close Others test can close unrelated tabs | The app's own tabs are set aside during each test |
 | P3-2 | P3 | The kept tab could have been closed unnoticed | The open tabs are checked |
