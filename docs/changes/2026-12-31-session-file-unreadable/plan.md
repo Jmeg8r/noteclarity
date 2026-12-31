@@ -53,7 +53,8 @@ From Codex round 1 on PR 43:
 - **The folder and the file were looked up one after the other.** If the folder went away in
   between, the file counted as absent. `isAbsent` now opens the folder and looks inside it. No
   test covers that moment; the tests cover the folder's states before and after it.
-- The tests put back the folder modes, panels and messages they change.
+- The tests put back what they change in the shared app: folder mode, panels, messages, active tab and
+  Find state. A delayed save they cause is not cancelled.
 
 From Codex rounds 1 to 3 on PR 43:
 - **Drafts are split out.** The plan also used `isAbsent` for the last good draft (R2). Each round
