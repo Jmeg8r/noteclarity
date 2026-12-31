@@ -37,6 +37,10 @@ linear: APPS-104
 - Away from the recorded path the device number has to match too. If a file was moved, its link was
   pointed at the new place, and its disk also got another number, the tab is skipped with a message,
   where `main` would have reopened it.
+- The same goes for a file that was moved, had its link pointed at the new place, and was then saved
+  anew there: nothing shows that it is the tab's file.
+- A folder on the path that was moved, with a link left in its place, still works while the file
+  itself is the same one. If the file was also saved anew there, the tab is skipped with a message.
 
 ## Agent pattern
 none
@@ -62,3 +66,6 @@ none
   tabs are restored, and only if the tab is there. The README said more about files of other tabs
   than R2 does. Two tests for these are in their own class, because the accepted evals count the
   tests of the first one.
+- After Codex round 2: comparing the recorded path only as a file also accepted a file reached through
+  a link that replaced a folder. The path is now compared as text too, apart from capitals. The
+  README, the findings list and the intent say that a tab with unsaved edits wins.

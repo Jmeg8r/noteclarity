@@ -32,12 +32,14 @@ tab taking the file of another. Two related cases: a tab is not reopened when on
 is gone, and another tab becomes active when earlier ones are not reopened.
 
 ## Proposed outcome
-For a tab without unsaved edits, when the session recorded its file and that file's version:
+For a tab without unsaved edits, when the session recorded its file and that file's version, and
+no tab with unsaved edits is restored for the same file (that one is kept instead, as before):
 - **R1** The tab reopens with its own file if that is where the opened name leads, by device and
   inode, or is still at its recorded path, by inode. If the name does not lead there, the tab
   takes the file's own name and a message says so.
 - **R2** If its own file is at neither place, a file saved anew at the recorded path is reopened
-  when the opened name still leads to that path. A file there that has other hard links, or that
+  when the opened name still leads to that path with no link in place of the file or of a folder
+  on the way. A file there that has other hard links, or that
   another tab in the session found as its own (R1), is a different file and is not taken.
 - **R3** Otherwise the tab is not reopened and a message says so. That includes an own file that is
   found but cannot be read: no other file is shown for it.

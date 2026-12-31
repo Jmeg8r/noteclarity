@@ -1415,9 +1415,10 @@ final class AppState: ObservableObject {
         }
         let named = try? FileSaver.target(of: url)
         var found = own
-        // The entry at the recorded path itself, which a link put there is not. Compared as
-        // files, because the same path can be spelled with other capitals now.
-        if found == nil, let named, let stamp = try? FileStamp.of(named),
+        // The name must resolve to the recorded path itself, so no link to a file or folder is
+        // on the way. Other capitals are the same path if the same file answers to both.
+        if found == nil, let named, named.path.caseInsensitiveCompare(target) == .orderedSame,
+           let stamp = try? FileStamp.of(named),
            let atPath = try? FileStamp.of(URL(fileURLWithPath: target)), atPath.identity == stamp.identity,
            stamp.links <= 1, !claimed.contains(stamp.identity) {
             found = (named, stamp.identity)

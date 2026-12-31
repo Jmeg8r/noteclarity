@@ -234,7 +234,8 @@ Saving (PR 28, `docs/changes/2026-12-23-p2-data-integrity`):
   writes a new file at the old name; the renamed file keeps the old contents.
 - **P2-11 (fixed by PR 38) Restoring a session re-reads an unedited document by its name.** The
   tab now comes back with its own file when that is found, and otherwise only with a file saved
-  anew at the same path; sessions that did not record the file still reopen by name (APPS-104,
+  anew at the same path; sessions that did not record the file and its version still reopen by name,
+  and a tab with unsaved edits still takes the place of one without for the same file (APPS-104,
   `docs/changes/2026-12-30-reopen-own-file`). As found: If the name is a link
   that was redirected, the tab silently becomes the other file (`AppState.swift`, session restore).
 - **P2-12 (answered in the spec by PR 36) A tag or access-list change made while a save question
