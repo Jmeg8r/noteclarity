@@ -47,8 +47,8 @@ no tab with unsaved edits is restored for the same file (that one is kept instea
   another tab in the session found as its own (R1), is a different file and is not taken.
 - **R3** Otherwise the tab is not reopened and a message says so. That includes an own file that is
   found but cannot be read: no other file is shown for it.
-  A message from startup stays until the main window has appeared, and is then shown for the usual
-  few seconds.
+  Messages from startup stay until the main window has appeared, and are then all shown together
+  for the usual few seconds. When there are many, some may not fit in the window and go unseen.
 - **R4** The tab that was active is active again if it was reopened.
 - **R5** A session that did not record the file or its version reopens tabs by name, as before.
 
@@ -62,4 +62,6 @@ no tab with unsaved edits is restored for the same file (that one is kept instea
 - Finding a file that was moved to a place neither the name nor the recorded path leads to.
 - Which file is meant when another program changes the disk while the session is being restored.
   The file that is read is compared with the one that was found, and no more is promised.
+- A queue for messages. More of them than fit in the window are not shown one after the other
+  (James, 2026-12-30, on this choice: "Option 1", a narrower promise).
 - P2-18 to P2-20 (APPS-93), P2-26 to P2-28.

@@ -47,6 +47,9 @@ linear: APPS-104
   anew there: nothing shows that it is the tab's file.
 - A folder on the path that was moved, with a link left in its place, still works while the file
   itself is the same one. If the file was also saved anew there, the tab is skipped with a message.
+- When a session has very many tabs that need a message, not all messages fit in the window at once,
+  and one about a skipped tab can go unseen. `main` shows fewer messages, so this change makes it
+  more likely. Accepted by James.
 
 ## Agent pattern
 none
@@ -85,3 +88,5 @@ none
   run, because it needs such a disk. The documents use one sentence for the device number.
 - After Codex round 5: messages began to expire while the session was still being restored, before
   there was a window. They now wait for it.
+- After Codex round 6: the promise about messages is narrower. James was asked, because showing
+  every one of very many would need a queue, and chose the narrower promise ("Option 1").

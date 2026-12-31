@@ -20,6 +20,7 @@ final class StartupMessageTests: XCTestCase {
         RunLoop.main.run(until: Date().addingTimeInterval(0.5))   // ten times as long as it is shown
         XCTAssertTrue(isShown, "it is still there when the window appears")
         app.mainWindowAppeared()
+        XCTAssertTrue(isShown, "it does not go away at once")
         let deadline = Date().addingTimeInterval(10)
         while isShown, Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
         XCTAssertFalse(isShown, "it goes away after that")
