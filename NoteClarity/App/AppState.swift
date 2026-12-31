@@ -1391,11 +1391,19 @@ final class AppState: ObservableObject {
            let stamp = try? FileStamp.of(file), stamp.identity == recorded.identity {
             return (file, stamp.identity)
         }
-        // A disk can get another device number when it is mounted again, so at the
-        // file's own path the inode is enough.
         let file = URL(fileURLWithPath: target)
         guard let stamp = try? FileStamp.of(file), stamp.inode == recorded.inode else { return nil }
+        // A disk can get another device number when it is mounted again. Then the inode is
+        // enough, but only at the recorded path itself, with no link on the way.
+        guard stamp.identity == recorded.identity
+                || (try? FileSaver.target(of: file)).map({ isSamePath($0.path, target) }) == true else { return nil }
         return (file, stamp.identity)
+    }
+
+    /// Byte for byte, because Swift counts two spellings of an accented letter as equal
+    /// and a disk need not.
+    private func isSamePath(_ a: String, _ b: String) -> Bool {
+        a.utf8.elementsEqual(b.utf8)
     }
 
     /// Reads the file for a tab without a draft. Also returns the name the tab gets, and what
@@ -1415,12 +1423,11 @@ final class AppState: ObservableObject {
         }
         let named = try? FileSaver.target(of: url)
         var found = own
-        // The name must resolve to the recorded path itself, so no link to a file or folder is
-        // on the way. Other capitals are the same path if the same file answers to both.
-        if found == nil, let named, named.path.caseInsensitiveCompare(target) == .orderedSame,
-           let stamp = try? FileStamp.of(named),
-           let atPath = try? FileStamp.of(URL(fileURLWithPath: target)), atPath.identity == stamp.identity,
-           stamp.links <= 1, !claimed.contains(stamp.identity) {
+        let namedStamp = named.flatMap { try? FileStamp.of($0) }
+        // The name must resolve to the recorded path itself. A resolved path has no links in it,
+        // so none was put in place of the file or of a folder.
+        if found == nil, let named, isSamePath(named.path, target),
+           let stamp = namedStamp, stamp.links <= 1, !claimed.contains(stamp.identity) {
             found = (named, stamp.identity)
         }
         guard let found else {
@@ -1433,7 +1440,7 @@ final class AppState: ObservableObject {
             showToast(unreadable)
             return nil
         }
-        if let named, FileSaver.isSameFile(named, snapshot.file) { return (snapshot, url, nil) }
+        if namedStamp?.identity == found.identity { return (snapshot, url, nil) }
         // The tab takes the file's own name, so that every command that uses the name
         // means the file the tab saves to.
         return (snapshot, snapshot.file.standardizedFileURL,   // the form open tabs are named in

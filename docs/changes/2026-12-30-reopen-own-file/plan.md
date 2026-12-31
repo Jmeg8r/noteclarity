@@ -31,9 +31,12 @@ linear: APPS-104
 - A file that was replaced by one with other hard links (some backup tools make them) is not
   reopened, where `main` would have. A message says so. An open tab treats such a file as a
   different one too.
-- At the recorded path the inode alone counts, because a disk can get another device number when
-  it is mounted again. A different disk with the same path and the same inode number would be
-  taken for the same file.
+- At the recorded path the inode alone counts if no link is on the way, because a disk can get
+  another device number when it is mounted again. A different disk with the same path and the
+  same inode number would be taken for the same file, even if another tab recognises it.
+- A file saved anew under the same name with other capitals, while the app was closed, is skipped
+  with a message, where `main` would have reopened it on a disk that ignores capitals. James chose
+  this over a check of every folder on the path ("Use the strict rule").
 - Away from the recorded path the device number has to match too. If a file was moved, its link was
   pointed at the new place, and its disk also got another number, the tab is skipped with a message,
   where `main` would have reopened it.
@@ -69,3 +72,7 @@ none
 - After Codex round 2: comparing the recorded path only as a file also accepted a file reached through
   a link that replaced a folder. The path is now compared as text too, apart from capitals. The
   README, the findings list and the intent say that a tab with unsaved edits wins.
+- After Codex round 3 work stopped, because the exceptions of the rule kept producing gaps. James
+  chose "Use the strict rule": the recorded path counts only if the resolved path is the same byte
+  for byte. That replaces the exception for capitals from round 1, whose test now expects a skipped
+  tab, and it limits the exception for device numbers.

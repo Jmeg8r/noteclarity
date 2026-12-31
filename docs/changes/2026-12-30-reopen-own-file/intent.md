@@ -34,12 +34,13 @@ is gone, and another tab becomes active when earlier ones are not reopened.
 ## Proposed outcome
 For a tab without unsaved edits, when the session recorded its file and that file's version, and
 no tab with unsaved edits is restored for the same file (that one is kept instead, as before):
-- **R1** The tab reopens with its own file if that is where the opened name leads, by device and
-  inode, or is still at its recorded path, by inode. If the name does not lead there, the tab
-  takes the file's own name and a message says so.
+- **R1** The tab reopens with its own file if, by device and inode, that is where the opened name
+  leads or what is at its recorded path. If only the device number differs, the file at the
+  recorded path still counts, unless a link was put in place of a folder on that path. If the
+  name does not lead to the file, the tab takes the file's own name and a message says so.
 - **R2** If its own file is at neither place, a file saved anew at the recorded path is reopened
-  when the opened name still leads to that path with no link in place of the file or of a folder
-  on the way. A file there that has other hard links, or that
+  when the opened name still leads to exactly that path, compared byte for byte after all links are
+  followed. A file there that has other hard links, or that
   another tab in the session found as its own (R1), is a different file and is not taken.
 - **R3** Otherwise the tab is not reopened and a message says so. That includes an own file that is
   found but cannot be read: no other file is shown for it.
@@ -49,8 +50,8 @@ no tab with unsaved edits is restored for the same file (that one is kept instea
 ## Not in this change
 - Tabs with unsaved edits. They keep their text and their recorded file, as before. If the saved
   text cannot be read, the tab falls back to its file, as before, which is now found by R1 to R3.
-- Two files that exchanged names while the app was closed. Neither tab finds its own file, so each
-  shows the file its name leads to, as before.
+- Two files that exchanged names while the app was closed. Neither tab finds its own file, so R2
+  decides: each shows the file its name leads to, as before, unless that file has other hard links.
 - A running app: what a tab, Copy Path and Reveal in Finder do when a link is redirected while
   the tab is open.
 - Finding a file that was moved to a place neither the name nor the recorded path leads to.
