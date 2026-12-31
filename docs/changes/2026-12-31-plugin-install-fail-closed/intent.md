@@ -6,7 +6,7 @@ author: james
 accepted_by: claude
 linear: APPS-91
 source: conversation
-build: pending
+build: done
 risk: medium
 risk_reason: "Decides which plugin code is installed, switched on and approved, and which plugin may reach stored data."
 touches:
