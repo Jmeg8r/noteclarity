@@ -351,6 +351,12 @@ Reproduced at `0966593` with a temporary test.
   the tab closes, although the user was only told about the first name (`AppState.swift`,
   `documentsKnownMissing` remembers the tab, not the file).
 
+Open, reported by Codex round 1 on PR 42 as already on `main`. Read in the code, not reproduced.
+
+- **P2-30 (APPS-109) An edit a plugin makes in its "saved" event is lost when the save came from a
+  close question.** The save tells plugins before it returns, and the tab is then closed without
+  looking again for unsaved edits (`AppState.swift`, `requestClose`). Quit is not checked yet.
+
 ## Found in the old checkout, already fixed on `main`
 
 Confirmed on `a3e73f2` unless noted. They are fixed between `a3e73f2` and `9c09dc0`; which of

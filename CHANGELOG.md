@@ -2,31 +2,38 @@
 
 ## 2.1.0 — 2026-12-31
 
-Keeps your text and files safer, and holds plugins to what you approved.
+Improves file safety and adds checks for changes to approved plugins.
 
 ### Saving and opening files
-- A save follows a link to the real file and keeps the link, hard links, permissions and
-  extended attributes such as Finder tags. Read-only files are refused, not replaced.
+- Saving a file opened through a symbolic link keeps the link and writes to the file you opened.
+  Hard links, permissions and extended attributes such as Finder tags are kept. Read-only files
+  are refused.
 - Text that does not fit the file's encoding is no longer replaced silently: the app offers to
   convert to UTF-8, save with losses, or cancel.
-- A file that mixes line endings shows "Mixed" and asks before a save converts it.
-- A UTF-16 file without a byte-order mark is kept that way where the app can still recognise it.
-- Choosing Save in a close or quit question no longer recreates a file that was moved away while
-  the question was open.
-- Files over 50 MB are not opened, and files that look binary ask first.
+- Files with mixed line endings show "Mixed". The first save asks before converting them, unless
+  you have already chosen an ending in the status bar.
+- UTF-16 files without a byte-order mark are kept that way in most cases. The app may add a mark
+  when saving, to help recognise the encoding on reopening.
+- If a file disappears during a close or quit question, Save stops and keeps the tab open, unless
+  the tab was already marked as missing its file before the questions began.
+- Opening, reloading and restoring files from disk is limited to 50 MB. When you open a file
+  directly, the app asks first if its content looks binary.
 
 ### Tabs and sessions
-- A tab without unsaved edits reopens with the file it had, even if a link to it was redirected
-  while the app was closed. If that file cannot be found, the tab is skipped with a message.
-- A damaged session file is set aside instead of being replaced, and draft files stay available
-  for recovery.
+- Sessions saved by 2.1.0 look for the original file when reopening an unedited tab, even if a
+  link has changed. A file saved anew at the same path may also be reopened. Otherwise the tab
+  is skipped with a message. Older sessions still reopen files by name.
+- A damaged session is kept for recovery, along with existing draft files. If the app cannot read
+  or move the session file, it warns you and pauses automatic session backups for that run.
 
 ### Plugins
-- An approval is bound to the plugin's `plugin.json` and main script. If either changes, the
-  plugin is switched off until you review it. The exception is an update the app makes to a
-  bundled plugin you have not edited, when it asks for nothing new.
-- Untouched bundled plugins are updated with the app, edited copies are kept, and deleted ones
-  stay deleted.
+- New approvals cover `plugin.json` and the main script. Changes to either normally require another
+  review when the plugin next loads. Approvals from 2.0.0 carry over to the installed code when
+  its permissions match. An untouched bundled plugin can also keep its approval through an
+  update that requests no new permissions.
+- The app updates recognised, unmodified bundled plugins and keeps edited copies. Plugins deleted
+  before this upgrade may return once. After the app records an installation, deleting that
+  plugin keeps it removed.
 - Plugins whose IDs differ only in letter case are refused.
 - Panels without the `network` permission run in WebKit's Lockdown Mode, and the app asks before
   any panel opens a web link.
@@ -37,9 +44,18 @@ Keeps your text and files safer, and holds plugins to what you approved.
 - New look, with new colours, a new icon, and the Iosevka Term and Iosevka Aile fonts included.
 
 ### Known issues
+- A document can grow beyond 50 MB when saved. The file remains intact, but NoteClarity cannot
+  reopen it while it exceeds that limit.
+- Hard-linked files, and files whose metadata cannot be copied, are saved in place. A crash or
+  power failure during that write can damage the file.
 - Opening a file while a Save As question is open can leave two tabs on one file.
-- The editor can start scrolled sideways after a relaunch.
-- The open findings are listed in `docs/reviews/2026-12-22-adversarial-review.md`.
+- A session backup taken during a Save As question can temporarily remember a destination you
+  later cancel.
+- Some bookmarks and cursor positions saved by earlier versions may shift in files that have
+  combining characters directly after line endings.
+- The editor has been seen starting scrolled sideways after a relaunch.
+- More findings are tracked in the
+  [December 22 review](https://github.com/Jmeg8r/noteclarity/blob/main/docs/reviews/2026-12-22-adversarial-review.md).
 
 ## 2.0.0 — 2026-07-20
 
