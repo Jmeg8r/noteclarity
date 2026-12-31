@@ -1,7 +1,7 @@
 ---
 change: 2026-12-30-reopen-own-file
-status: draft
-accepted_by:
+status: accepted
+accepted_by: james       # 2026-12-30, in conversation ("Accept evals")
 risk: medium
 note: written 2026-12-30 before any code commit; rows map to the plan's Proof lines; E1 is pinned to c655974, where the suite has 238 tests
 ---
