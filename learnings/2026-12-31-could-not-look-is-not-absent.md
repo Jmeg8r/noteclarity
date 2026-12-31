@@ -26,10 +26,10 @@ and a plugin could lose its hold on its ID.
   the link or threw. A digest built on the first call sees every linked folder as empty.
 - **A fix for "absent" needs a third outcome.** After the first fix, a copy that could not be opened
   was compared anyway and called edited. It now goes to the existing "could not check" path.
-- **Say less about the old behaviour.** Rounds 2 and 3 were mostly about sentences, several of them
-  about what `main` did in cases this change does not promise. The sentences were narrowed or cut.
-- **The scratch profile can stand in for clicks.** With `NOTECLARITY_SUPPORT_DIR` set, preferences are
-  a plist in that folder. A stale approval and a failure note were written there to try the
+- **Say less about the old behaviour.** Rounds 2 and 3 were mostly about sentences that promised
+  too much or described `main` too broadly. The sentences were narrowed or cut.
+- **The scratch profile can stand in for clicks.** With `NOTECLARITY_SUPPORT_DIR` set and
+  `NOTECLARITY_FRESH_SUPPORT` unset, preferences are in `preferences.plist` in that folder. A stale approval and a failure note were written there to try the
   README's steps in the running app.
 
 ## What is still open
