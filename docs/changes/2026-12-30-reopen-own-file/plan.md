@@ -18,7 +18,7 @@ linear: APPS-104
 - `NoteClarity/App/AppState.swift`, `showToast`, and `NoteClarity/UI/MainWindowView.swift`: messages
   are counted down from when the main window first appears.
 - `NoteClarityTests/SessionReopenTests.swift`: new, twelve tests, and `SessionReopenReviewTests`
-  in the same file for cases from the reviews.
+  in the same file for cases from the reviews. `StartupMessageTests.swift`: new, one test.
 - `README.md`: the Session row says which file a tab comes back with.
 - `docs/reviews/2026-12-22-adversarial-review.md`: mark P2-11.
 

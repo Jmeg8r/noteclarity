@@ -14,6 +14,7 @@ touches:
   - NoteClarity/App/FileSaver.swift
   - NoteClarity/UI/MainWindowView.swift
   - NoteClarityTests/SessionReopenTests.swift
+  - NoteClarityTests/StartupMessageTests.swift
   - README.md
   - docs/reviews/2026-12-22-adversarial-review.md
   - docs/changes/2026-12-30-reopen-own-file/
