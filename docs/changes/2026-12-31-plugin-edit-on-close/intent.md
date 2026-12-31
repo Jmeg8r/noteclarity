@@ -35,7 +35,9 @@ nothing is said.
 
 ## Proposed outcome
 - **R1** If a tab has unsaved text again when a save from a close question returns, the tab stays
-  open and a message says why.
+  open and a message says why, while a main window is open. When closing the last window started the
+  quit, there is no window to show it in. (James ruled the same way for two other messages on
+  2026-12-30: `2026-12-29-text-fidelity-p2-06-07`, C10, and `2026-12-30-saving-p2-10-12`, R1.)
 - **R2** The same check stops a quit.
 
 ## Not in this change

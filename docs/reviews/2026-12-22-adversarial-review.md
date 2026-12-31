@@ -375,6 +375,18 @@ says so.
 - Also from round 1, P3: `DraftBackups.prune` forgets a draft it could not look at, so that
   file is never cleaned up.
 
+Open, reported by Codex round 1 on PR 45 as already on `main`. Read in the code, not reproduced.
+
+- **P2-35 (APPS-115) A plugin's edit on save can land in another tab and be discarded by a quit.**
+  Plugin editor calls act on the active tab. If that changed while a question was open, it is not the
+  tab being saved, and an earlier Don't Save answer for it drops the edit too (`AppState.swift`,
+  `handleTermination`).
+- **P2-36 (APPS-116) An edit made while the encoding question is open is marked saved but not
+  written**, because the text is taken before the question (`AppState.swift`, `write`).
+- **P2-37 (APPS-117) A reload that changes only the encoding or line endings can mark a plugin's edit
+  as saved.** Whether the text differs is decided before the question makes the tab active
+  (`AppState.swift`, `handleExternalChange`).
+
 ## Found in the old checkout, already fixed on `main`
 
 Confirmed on `a3e73f2` unless noted. They are fixed between `a3e73f2` and `9c09dc0`; which of

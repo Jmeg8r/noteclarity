@@ -258,7 +258,8 @@ API are UTF-16 code units — the same units JavaScript strings use.
 
 An edit made in `document.saved` is not part of that save, so the document counts as
 unsaved again. If the save came from the question asked when closing or quitting,
-the tab stays open and a message says why.
+the tab stays open and a message says why. After the last window has closed there is
+no window to show the message in.
 
 ### Panel message protocol
 
