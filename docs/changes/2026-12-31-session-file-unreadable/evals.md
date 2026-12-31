@@ -1,7 +1,7 @@
 ---
 change: 2026-12-31-session-file-unreadable
-status: draft            # reopened 2026-12-31 after Codex round 3: James chose "Split drafts out"
-accepted_by:             # the first version was accepted 2026-12-31 (b186141)
+status: accepted         # second version; the first was accepted the same day (b186141)
+accepted_by: james       # 2026-12-31, in conversation ("Accept evals")
 risk: medium
 note: E1 to E3 no longer cover R2, and E6 is new; rows map to the plan's Proof lines; E1 is pinned to 5a072b5, where the suite has 274 tests
 ---
