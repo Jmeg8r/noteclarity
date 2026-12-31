@@ -256,7 +256,7 @@ Plugins (PR 29, `docs/changes/2026-12-23-p2-plugin-install`):
   when the permissions are the same (`PluginManager.swift`, `applySeedChanges`).
 - **P2-17 (fixed by PR 40) The README's way to get the original plugins back can lose an edited copy** if a
   failure note is still standing without the "could not record" message having been shown.
-- **P2-29 A folder that is no longer a plugin can still count as a second copy** when a bundled
+- **P2-29 (APPS-108) A folder that is no longer a plugin can still count as a second copy** when a bundled
   plugin is first installed, because the ID it had is still remembered at that moment. The plugin
   is then installed but not switched on. Found by Codex on PR 40, unchanged by it
   (`PluginManager.swift`, `isClaimedElsewhere`).
