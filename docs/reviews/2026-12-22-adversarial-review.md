@@ -165,7 +165,7 @@ then enables it and stores a grant.
   (`FileWatcher.swift:57`). An outside change within about 300 ms of a save, or on a volume
   where the watcher gets no events, is overwritten without a prompt. Read only. The watcher
   still cancels the pending notice; what remains open in saving is
-  P2-11, P2-18 to P2-20 and P2-28.
+  P2-18 to P2-20 and P2-28.
 - **P3-05 A file of NUL bytes opens as UTF-16 text with no binary warning**, and UTF-8
   without a byte-order mark that is cut off or has one bad byte opens as Latin-1 with no
   notice (`TextModel.swift:84`, `:99`). With a byte-order mark, bad UTF-8 shows a recovery
@@ -232,9 +232,11 @@ Saving (PR 28, `docs/changes/2026-12-23-p2-data-integrity`):
   Save now stops unless the tab was already marked as missing its file before the first
   question, with a message while a main window is open. As found: Choosing Save
   writes a new file at the old name; the renamed file keeps the old contents.
-- **P2-11 Restoring a session re-reads an unedited document by its name.** If the name is a link
-  that was redirected, the tab silently becomes the other file (`AppState.swift`, session restore). Tracked as
-  APPS-104.
+- **P2-11 (fixed by PR 38) Restoring a session re-reads an unedited document by its name.** The
+  tab now comes back with its own file when that is found, and otherwise only with a file saved
+  anew at the same path; sessions that did not record the file still reopen by name (APPS-104,
+  `docs/changes/2026-12-30-reopen-own-file`). As found: If the name is a link
+  that was redirected, the tab silently becomes the other file (`AppState.swift`, session restore).
 - **P2-12 (answered in the spec by PR 36) A tag or access-list change made while a save question
   is open is not noticed.** A test shows the change is kept by the save, so nothing is lost; the
   spec now says so. As found: The

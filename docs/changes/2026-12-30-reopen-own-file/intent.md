@@ -6,7 +6,7 @@ author: james
 accepted_by: claude
 linear: APPS-104
 source: conversation
-build: pending
+build: done
 risk: medium
 risk_reason: "A reopened tab can become a different file, so the next edit and save go to a file the user did not choose."
 touches:
