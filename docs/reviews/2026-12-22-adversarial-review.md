@@ -375,7 +375,7 @@ says so.
 - Also from round 1, P3: `DraftBackups.prune` forgets a draft it could not look at, so that
   file is never cleaned up.
 
-Open, reported by Codex round 1 on PR 45 as already on `main`. Read in the code, not reproduced.
+Open, reported by Codex rounds 1 and 2 on PR 45 as already on `main`. Read in the code, not reproduced.
 
 - **P2-35 (APPS-115) A plugin's edit on save can land in another tab and be discarded by a quit.**
   Plugin editor calls act on the active tab. If that changed while a question was open, it is not the
@@ -386,6 +386,9 @@ Open, reported by Codex round 1 on PR 45 as already on `main`. Read in the code,
 - **P2-37 (APPS-117) A reload that changes only the encoding or line endings can mark a plugin's edit
   as saved.** Whether the text differs is decided before the question makes the tab active
   (`AppState.swift`, `handleExternalChange`).
+- **P2-38 (APPS-118) A tab that becomes unsaved during a later quit question is not asked about
+  again.** The quit goes through the tabs once (`AppState.swift`, `handleTermination`). The last
+  session backup may keep its text as a draft.
 
 ## Found in the old checkout, already fixed on `main`
 
