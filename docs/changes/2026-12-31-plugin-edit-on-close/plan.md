@@ -1,0 +1,50 @@
+---
+change: 2026-12-31-plugin-edit-on-close
+status: accepted
+track: T1
+intent: ./intent.md
+linear: APPS-109
+---
+# Plan: a tab that a plugin edits while it is saved is not closed
+
+## Files that change
+- `NoteClarity/App/AppState.swift`: one new private function saves a document for closing. It calls
+  the existing `save`, and returns false with a message if the document is unsaved again afterwards.
+  `requestClose` and `handleTermination` call it instead of `save`. Close Others goes through
+  `requestClose`.
+- `NoteClarityTests/PluginEditOnCloseTests.swift`: new, six tests with a real plugin.
+- `README.md`: the Events section says what happens to an edit made in `document.saved`.
+- `docs/reviews/2026-12-22-adversarial-review.md`: mark P2-30.
+
+## Order of work
+1. The tests, as their own commit. → verify: `check-red.sh` (three fail on behaviour, three controls pass)
+2. The fix. → verify: the class, then the full suite
+3. The documents. → verify: the text check in evals.md
+4. Pull request, forge gate, Codex.
+
+## Risks
+- With a plugin that edits on save, the first close or quit stops, and the user has to close or quit
+  again. For a quit this is new also when the draft would have kept the text.
+- A plugin that edits on every save, even when nothing is left to change, keeps its tab open each
+  time the answer is Save. Don't Save still closes it.
+- A quit that stops leaves the tabs after that one unasked, as Cancel does.
+
+## Agent pattern
+none
+
+## Proof
+- P1: the tests that describe the finding fail on the code before the change, on behaviour.
+- P2: all new tests pass.
+- P3: the full suite passes and is not smaller.
+- P4: the findings list and the README say what the app does.
+- P5: Codex passes the full pull request.
+
+## Options not taken
+- **Save again by itself.** The second save would send the event again, and a plugin that edits each
+  time would never finish. Leaving the event out would hide a save from other plugins.
+- **Ask the question again.** It would be the same question twice in a row with no reason given.
+- **Leave quitting as it is.** The draft does not help while backups are paused, and the user is not
+  told that the file lacks the edit.
+
+## Deviations
+None yet.
