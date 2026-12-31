@@ -194,6 +194,9 @@ struct BundledPluginSeeder {
             return .installed
         }
 
+        // Throws for a copy that cannot be opened. `digest` would take a link to one
+        // for an empty folder, and so for an edit.
+        _ = try fm.contentsOfDirectory(atPath: target.path)
         let current = try Self.digest(of: target)
         if current == bundled {
             records[name] = Record(installed: bundled)

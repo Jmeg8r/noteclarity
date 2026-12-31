@@ -159,9 +159,9 @@ final class PluginManager: ObservableObject {
                     setEnabledFlag(manifest.id, true)
                     grantStore.setGrant(PluginGrant(permissions: requested, identity: identity), for: manifest.id)
                 }
-                // Otherwise it was here before: the on/off choice and the approval stay
-                // as they were, and the load gate asks again if that approval was for
-                // other code.
+                // Otherwise it was here before and nothing is approved or switched on. If
+                // its approval was for other code, the load gate switches it off until
+                // the user reviews it.
                 installed.append(manifest.name)
             case .updated(let previousIdentity):
                 // Carry the approval over only if it covered the replaced code and
@@ -250,8 +250,10 @@ final class PluginManager: ObservableObject {
                     && BundledPluginSeeder.isAbsent(item.appendingPathComponent("plugin.json"))
                 if !hasNoManifest {
                     let id = Self.readID(in: item)
-                    // A link that leads nowhere is worth a message only if it was a plugin.
-                    if isReachable || id != nil { unreadable.append(item.lastPathComponent) }
+                    // Worth a message only if something shows that it is a plugin.
+                    if id != nil || fm.fileExists(atPath: item.appendingPathComponent("plugin.json").path) {
+                        unreadable.append(item.lastPathComponent)
+                    }
                     if let id {
                         reservedOnly.append(id.lowercased())
                         seenIDs[item.lastPathComponent] = id
@@ -260,7 +262,12 @@ final class PluginManager: ObservableObject {
                           item.lastPathComponent, error.localizedDescription)
                 }
             case .success(let manifest):
-                if PluginPathPolicy.isValidID(manifest.id) { seenIDs[item.lastPathComponent] = manifest.id }
+                if PluginPathPolicy.isValidID(manifest.id) {
+                    seenIDs[item.lastPathComponent] = manifest.id
+                } else if let id = Self.readID(in: item) {
+                    reservedOnly.append(id.lowercased())
+                    seenIDs[item.lastPathComponent] = id
+                }
                 var record = PluginRecord(manifest: manifest, directory: item,
                                           validated: nil, enabled: false,
                                           granted: [], loadError: nil)
@@ -268,8 +275,10 @@ final class PluginManager: ObservableObject {
                 case .success(let validated):
                     record.validated = validated
                     record.enabled = enabledMap[manifest.id] ?? false
-                    record.granted = grantStore.grant(for: manifest.id)?.permissions.sorted()
+                    // An approval for other permissions was not for this code.
+                    let approved = grantStore.grant(for: manifest.id)?.permissions.sorted()
                         ?? grantStore.legacyPermissions(for: manifest.id) ?? []
+                    record.granted = Set(approved) == Set(manifest.permissions ?? []) ? approved : []
                 case .failure(let failure):
                     record.loadError = "Invalid manifest: \(failure.localizedDescription)"
                 }

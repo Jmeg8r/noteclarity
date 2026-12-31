@@ -56,8 +56,10 @@ have not edited, keep the ones you have, and leave deleted ones deleted. To get 
 originals back, quit the app, move any edited copies out of that folder, remove
 `.bundled-plugins.json` from it, and reopen the app. If an original does not come back, an
 earlier run may have been unable to record its plugins: quit, remove
-`.bundled-plugins.json` again and reopen. A plugin that was switched off stays off, and one
-whose approved code was different from the original asks for your approval again.
+`.bundled-plugins.json` again and reopen. A plugin that was switched off stays off. One that
+you had approved with different code is switched off too, and asks for your approval when you
+enable it; only an approval from an early version of the app, which did not record the code
+it was for, carries over.
 
 ---
 

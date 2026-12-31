@@ -41,14 +41,17 @@ Reproduced with tests on `main` at `0fa9f23`:
 - **R1** A bundled plugin counts as having no copy only if the system says that nothing has that
   name in the Plugins folder.
 - **R2** A folder that was scanned before gives up its ID only if it is gone from the Plugins
-  folder, is a plain file, or could be looked into and has no `plugin.json`.
+  folder, is a plain file, could be looked into and has no `plugin.json`, or names another
+  usable ID.
 - **R3** An ID that can be read from a manifest is used, whatever the other fields hold.
-- **R4** Installing a bundled plugin that was here before changes neither its on/off choice nor
-  its approval. If the approval was for other code, the plugin is not loaded until the user
-  approves it again.
+- **R4** Installing a bundled plugin that was here before approves nothing and switches nothing on.
+  If its approval was for other code, the check at loading switches it off, as it does for any
+  plugin whose code changed, and enabling it asks for approval.
 - **R5** The README says to move edited copies out of the folder instead of removing them, and
   what to do if an original does not come back at the first try.
 
 ## Not in this change
 - What the spec of `2026-12-23-p2-plugin-install` lists as not promised.
+- Approvals from before the app recorded the code they were for. They are bound to the code that
+  is there when the plugin is next loaded or enabled, as before.
 - A `plugin.json` that is not JSON, or cannot be read, in a folder that was never scanned before.

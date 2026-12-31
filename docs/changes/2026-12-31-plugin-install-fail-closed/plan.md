@@ -10,12 +10,14 @@ linear: APPS-91
 ## Files that change
 - `NoteClarity/PluginSystem/BundledPluginSeeder.swift`: new `isAbsent`, true only when `lstat`
   answers `ENOENT`. It replaces `fileExists` in the three places that ask whether a bundled plugin
-  has a copy (R1).
+  has a copy (R1). A copy that is there but cannot be opened is reported as not checked, and is
+  not compared.
 - `NoteClarity/PluginSystem/PluginManager.swift`
   - `scan` skips a folder only if it could be reached and `isAbsent` says it has no manifest (R2).
   - `readID` decodes the ID alone, with the decoder that reads whole manifests (R3).
-  - `applySeedChanges` no longer moves an approval on a repeated install (R4).
-- `NoteClarityTests/PluginInstallTests.swift`: eleven tests.
+  - `applySeedChanges` no longer moves an approval on a repeated install (R4), and `scan` no longer
+    shows an approval for other permissions as this plugin's.
+- `NoteClarityTests/PluginInstallTests.swift`: eleven tests, and four for cases from the reviews.
 - `README.md`: the paragraph about getting the originals back (R5).
 - `docs/reviews/2026-12-22-adversarial-review.md`: mark P2-13 to P2-17.
 
@@ -29,9 +31,12 @@ linear: APPS-91
 - If the Plugins folder cannot be searched on the very first run, every bundled plugin is noted as
   having had a copy, so none is installed once the folder is repaired. The README's steps bring
   them back. The other choice could bring back a plugin the user deleted.
-- A bundled plugin that is installed again after the app got a newer version of it asks for
-  approval again, where `main` approved it without asking. So does one whose approved copy had
-  been edited in `plugin.json` or its main file.
+- A bundled plugin that is installed again after the app got a newer version of it is switched off
+  and asks for approval when it is enabled, where `main` approved it without asking. So does one
+  whose approved copy had been edited in `plugin.json` or its main file. The saved choice is then
+  "off", even if the approved copy is put back.
+- A link leading nowhere, or a plain file, under a bundled plugin's name is reported at each launch
+  as not checked. `main` took the link as deleted and said nothing, and called the file edited once.
 - A linked plugin whose target is away is named in the message about unreadable plugins at each
   launch or reload, until the target is back or the link is removed.
 
@@ -40,7 +45,7 @@ none
 
 ## Proof
 - P1: the tests that describe the findings fail on the code before the change, on behaviour.
-- P2: all 49 tests of the class pass.
+- P2: all tests of the class pass, at least 49.
 - P3: the full suite passes and is not smaller.
 - P4: the findings list and the README say what the app does.
 - P5: Codex passes the full pull request.
@@ -52,4 +57,7 @@ none
   the first try. A missing record is also what a failed run leaves, which the note exists for.
 
 ## Deviations
-None yet.
+- Codex round 1 found that a linked copy that cannot be opened was called edited, that Settings
+  could show the permissions of an approval for other code, and that a manifest without a usable
+  ID gave up the folder's ID. All three are fixed here. R4 and the README were more general than
+  the code, which switches the plugin off; the words were corrected, not the code.
