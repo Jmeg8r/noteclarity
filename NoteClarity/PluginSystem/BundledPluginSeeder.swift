@@ -90,7 +90,7 @@ struct BundledPluginSeeder {
             return []
         }
         func present() -> [String] {
-            items.map(\.lastPathComponent).filter { fm.fileExists(atPath: destination.appendingPathComponent($0).path) }
+            items.map(\.lastPathComponent).filter { !Self.isAbsent(destination.appendingPathComponent($0)) }
         }
         // One run at a time per Plugins folder: a second copy of the app would
         // otherwise decide from what the first is about to change.
@@ -131,7 +131,7 @@ struct BundledPluginSeeder {
                 // must not look like a first run.
                 // Nor may a record being rebuilt leave out a plugin it could not check.
                 if records[name] == nil,
-                   trust.isUnreliable || fm.fileExists(atPath: destination.appendingPathComponent(name).path) {
+                   trust.isUnreliable || !Self.isAbsent(destination.appendingPathComponent(name)) {
                     records[name] = Record()
                 }
                 NSLog("[NoteClarity] plugin seed failed for %@: %@", name, error.localizedDescription)
@@ -170,7 +170,7 @@ struct BundledPluginSeeder {
         let bundled = try Self.digest(of: item)
         let record = records[name]
 
-        guard fm.fileExists(atPath: target.path) else {
+        guard !Self.isAbsent(target) else {
             if let record {
                 // Deleted by the user. An unreliable record must not come back to
                 // vouch for whatever copy appears here later.
@@ -276,6 +276,13 @@ struct BundledPluginSeeder {
               let manifest = try? JSONDecoder().decode(PluginManifest.self, from: data)
         else { return nil }
         return PluginIdentity.digest(directory: directory, mainURL: directory.appendingPathComponent(manifest.main))
+    }
+
+    /// True only if the system says nothing has this name. `fileExists` also says
+    /// no when it was not allowed to look, or when a link leads nowhere.
+    static func isAbsent(_ url: URL) -> Bool {
+        var info = stat()
+        return lstat(url.path, &info) != 0 && errno == ENOENT
     }
 
     /// Covers every file, unlike `PluginIdentity`, which omits panel HTML.
