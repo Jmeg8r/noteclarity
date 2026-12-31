@@ -431,7 +431,7 @@ final class AppState: ObservableObject {
             activate(document)
             switch askSaveBeforeClosing(document) {
             case .save:
-                guard save(document, recreatesMissing: knownMissing.contains(document.id)) else { return }
+                guard saveBeforeClosing(document, knownMissing: knownMissing) else { return }
             case .dontSave:
                 document.isDirty = false
             case .cancel:
@@ -439,6 +439,15 @@ final class AppState: ObservableObject {
             }
         }
         forceClose(document)
+    }
+
+    /// False if the document must stay open: it was not saved, or a plugin edited it in the
+    /// saved event, which is sent before the save returns.
+    private func saveBeforeClosing(_ document: Document, knownMissing: Set<UUID>) -> Bool {
+        guard save(document, recreatesMissing: knownMissing.contains(document.id)) else { return false }
+        guard document.isDirty else { return true }
+        showToast("“\(document.displayName)” was changed again by a plugin after it was saved, so it stays open.")
+        return false
     }
 
     func closeActive() {
@@ -1503,7 +1512,7 @@ final class AppState: ObservableObject {
             activate(d)
             switch askSaveBeforeClosing(d) {
             case .save:
-                guard save(d, recreatesMissing: knownMissing.contains(d.id)) else { return .terminateCancel }
+                guard saveBeforeClosing(d, knownMissing: knownMissing) else { return .terminateCancel }
             case .dontSave:
                 discarded.append(d)
             case .cancel:
