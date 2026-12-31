@@ -34,14 +34,15 @@ linear: APPS-91
 - A bundled plugin that is installed again is switched off, and asks for approval when it is
   enabled, if its `plugin.json` or main script is not the approved one. That happens when the
   approved copy was edited in one of them, or when the app got a version that changes one of
-  them. `main` approved it without asking if it wanted no more permissions than before. The saved
-  choice is then "off", even if the approved copy is put back.
+  them. `main` approved it without asking if it wanted no more permissions than before. When
+  the check at loading rejects the approval, it saves the choice as "off", even if the approved
+  copy is put back. A duplicate ID prevents that check and leaves the saved choice as it was.
 - While the check of one bundled plugin keeps failing, a failure note stays, and originals named
   in it do not come back. The README says to resolve the error first.
 - A copy that is a link counts as edited whatever it holds, as before, because the comparison does
   not follow a link. It is never replaced by an update.
 - A link leading nowhere, or a plain file, under a bundled plugin's name is reported at each launch
-  as not checked. `main` took the link as deleted and said nothing, and called the file edited once.
+  as not checked. `main` could mistake the link for an absent copy and the file for an edited one.
 - A linked plugin that was seen before and whose target is away is named in the message about unreadable plugins at each
   launch or reload, until the target is back or the link is removed.
 
@@ -70,3 +71,5 @@ none
   README's second try while another error stands, and when a newer version asks for approval.
   They were narrowed. It also expected a linked copy to lose an update after having been closed;
   a test shows that a linked copy never gets one.
+- Codex round 3 agreed with that, and found two sentences in the risks above that said too much
+  about a duplicate ID and about `main`. They were corrected.
