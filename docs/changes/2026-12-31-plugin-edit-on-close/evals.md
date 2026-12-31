@@ -1,7 +1,7 @@
 ---
 change: 2026-12-31-plugin-edit-on-close
-status: draft
-accepted_by:
+status: accepted
+accepted_by: james       # 2026-12-31, in conversation ("Accept evals")
 risk: medium
 note: written 2026-12-31 before any code commit; rows map to the plan's Proof lines; E1 is pinned to a1dd70d, where the suite has 280 tests
 ---
