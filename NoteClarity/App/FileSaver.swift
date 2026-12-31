@@ -123,9 +123,11 @@ enum FileSaver {
 
     /// True for one path, or for two names of one file (hard links).
     static func isSameFile(_ a: URL, _ b: URL) -> Bool {
-        if a.path == b.path { return true }
+        // By bytes first: Swift counts two spellings of an accented letter as equal, and
+        // some disks keep a file for each.
+        if a.path.utf8.elementsEqual(b.path.utf8) { return true }
         var first = stat(), second = stat()
-        guard stat(a.path, &first) == 0, stat(b.path, &second) == 0 else { return false }
+        guard stat(a.path, &first) == 0, stat(b.path, &second) == 0 else { return a.path == b.path }
         return first.st_dev == second.st_dev && first.st_ino == second.st_ino
     }
 

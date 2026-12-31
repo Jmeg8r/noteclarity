@@ -11,6 +11,7 @@ risk: medium
 risk_reason: "A reopened tab can become a different file, so the next edit and save go to a file the user did not choose."
 touches:
   - NoteClarity/App/AppState.swift
+  - NoteClarity/App/FileSaver.swift
   - NoteClarityTests/SessionReopenTests.swift
   - README.md
   - docs/reviews/2026-12-22-adversarial-review.md
@@ -34,10 +35,10 @@ is gone, and another tab becomes active when earlier ones are not reopened.
 ## Proposed outcome
 For a tab without unsaved edits, when the session recorded its file and that file's version, and
 no tab with unsaved edits is restored for the same file (that one is kept instead, as before):
-- **R1** The tab reopens with its own file if, by device and inode, that is where the opened name
-  leads or what is at its recorded path. If only the device number differs, the file at the
-  recorded path still counts, unless a link was put in place of a folder on that path. If the
-  name does not lead to the file, the tab takes the file's own name and a message says so.
+- **R1** The tab reopens with its own file if, by device and inode, the opened name or the recorded
+  path leads to it. At the recorded path the inode alone is enough if the resolved path is byte for
+  byte the recorded one. If the name does not lead to the file, the tab takes the file's own name
+  and a message says so.
 - **R2** If its own file is at neither place, a file saved anew at the recorded path is reopened
   when the opened name still leads to exactly that path, compared byte for byte after all links are
   followed. A file there that has other hard links, or that

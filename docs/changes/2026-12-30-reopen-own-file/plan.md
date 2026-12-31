@@ -14,6 +14,7 @@ linear: APPS-104
   - New `reopen` picks the file by R1 to R3, reads it once, compares it with the one that was
     found, and returns the name the tab gets.
   - The active tab is restored by document, not by position.
+- `NoteClarity/App/FileSaver.swift`, `isSameFile`: compares paths by bytes before it compares files.
 - `NoteClarityTests/SessionReopenTests.swift`: new, twelve tests, and `SessionReopenReviewTests`
   in the same file for cases from the reviews.
 - `README.md`: the Session row says which file a tab comes back with.
@@ -31,8 +32,8 @@ linear: APPS-104
 - A file that was replaced by one with other hard links (some backup tools make them) is not
   reopened, where `main` would have. A message says so. An open tab treats such a file as a
   different one too.
-- At the recorded path the inode alone counts if no link is on the way, because a disk can get
-  another device number when it is mounted again. A different disk with the same path and the
+- At the recorded path the inode alone is enough if the resolved path is byte for byte the recorded
+  one, because a disk can get another device number when it is mounted again. A different disk with the same path and the
   same inode number would be taken for the same file, even if another tab recognises it.
 - A file saved anew under the same name with other capitals, while the app was closed, is skipped
   with a message, where `main` would have reopened it on a disk that ignores capitals. James chose
@@ -76,3 +77,7 @@ none
   chose "Use the strict rule": the recorded path counts only if the resolved path is the same byte
   for byte. That replaces the exception for capitals from round 1, whose test now expects a skipped
   tab, and it limits the exception for device numbers.
+- After Codex round 4 the rule stayed as it is. The recorded path is resolved before the file there
+  is compared, so a link left where the file was is followed. `isSameFile` no longer takes two
+  spellings of an accented letter for one file when a disk has a file for each; that case was not
+  run, because it needs such a disk. The documents use one sentence for the device number.

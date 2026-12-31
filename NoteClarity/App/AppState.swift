@@ -1383,20 +1383,20 @@ final class AppState: ObservableObject {
         }
     }
 
-    /// The file an entry had, if its opened name still leads there or it is still at its
-    /// path. nil also when the session did not record the file and its version.
+    /// The file an entry had, if its opened name or its recorded path still leads there.
+    /// nil also when the session did not record the file and its version.
     private func ownFile(of entry: SessionDoc) -> (file: URL, identity: FileIdentity)? {
         guard let path = entry.path, let target = entry.target, let recorded = entry.disk?.stamp else { return nil }
-        if let file = try? FileSaver.target(of: URL(fileURLWithPath: path)),
-           let stamp = try? FileStamp.of(file), stamp.identity == recorded.identity {
-            return (file, stamp.identity)
+        for place in [path, target] {
+            if let file = try? FileSaver.target(of: URL(fileURLWithPath: place)),
+               let stamp = try? FileStamp.of(file), stamp.identity == recorded.identity {
+                return (file, stamp.identity)
+            }
         }
-        let file = URL(fileURLWithPath: target)
-        guard let stamp = try? FileStamp.of(file), stamp.inode == recorded.inode else { return nil }
         // A disk can get another device number when it is mounted again. Then the inode is
-        // enough, but only at the recorded path itself, with no link on the way.
-        guard stamp.identity == recorded.identity
-                || (try? FileSaver.target(of: file)).map({ isSamePath($0.path, target) }) == true else { return nil }
+        // enough, but only if the recorded path still resolves to exactly itself.
+        guard let file = try? FileSaver.target(of: URL(fileURLWithPath: target)), isSamePath(file.path, target),
+              let stamp = try? FileStamp.of(file), stamp.inode == recorded.inode else { return nil }
         return (file, stamp.identity)
     }
 
