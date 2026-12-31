@@ -34,4 +34,6 @@ is behind the question, so the user has not been told.
   the old path" was the step behind two of the round 3 findings.
 
 ## What is still open
-P2-11 (APPS-104) and P2-28 (APPS-105) in `docs/reviews/2026-12-22-adversarial-review.md`.
+P2-28 (APPS-105) in `docs/reviews/2026-12-22-adversarial-review.md`. P2-11 (APPS-104) was fixed later
+by PR 38, with a new rule instead of the saved branch, which is deleted. See
+`2026-12-30-one-strict-condition-beats-exceptions.md`.
