@@ -170,6 +170,16 @@ final class AppState: ObservableObject {
         supportDirectory.appendingPathComponent("session.json")
     }
 
+    /// True only if the folder can be reached and nothing in it has this name.
+    /// `fileExists` also says no when it was not allowed to look, and a folder that
+    /// is a link to a disk that is not connected seems to hold nothing.
+    private static func isAbsent(_ url: URL) -> Bool {
+        var isFolder: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: url.deletingLastPathComponent().path, isDirectory: &isFolder),
+              isFolder.boolValue else { return false }
+        do { return try FileStamp.of(url) == nil } catch { return false }
+    }
+
     // MARK: Editor controllers
 
     func controller(for document: Document) -> EditorController {
@@ -1237,7 +1247,7 @@ final class AppState: ObservableObject {
                 } catch {
                     failures.append("draft for \(d.displayName): \(error.localizedDescription)")
                     if let previous = draftEntries[d.id], let draft = previous.draft,
-                       FileManager.default.fileExists(atPath: Self.draftsDirectory.appendingPathComponent(draft).path) {
+                       !Self.isAbsent(Self.draftsDirectory.appendingPathComponent(draft)) {
                         // This cycle's write failed; keep the previous backup, with the
                         // file, encoding and endings it was made with. The document may
                         // have moved to another file since.
@@ -1284,7 +1294,8 @@ final class AppState: ObservableObject {
     }
 
     func restoreSession() {
-        guard FileManager.default.fileExists(atPath: Self.sessionURL.path) else { return }
+        sessionPersistenceBlocked = false
+        if Self.isAbsent(Self.sessionURL) { return }
         guard let data = try? Data(contentsOf: Self.sessionURL) else {
             sessionPersistenceBlocked = true
             showToast("Previous session could not be read. Session backups are paused to preserve it.")
