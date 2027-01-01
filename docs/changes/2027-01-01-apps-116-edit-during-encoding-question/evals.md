@@ -1,7 +1,7 @@
 ---
 change: 2027-01-01-apps-116-edit-during-encoding-question
-status: draft
-accepted_by:
+status: accepted
+accepted_by: james       # 2027-01-01, in conversation ("Accept evals")
 risk: medium
 note: written 2027-01-01 before any code commit; rows map to the plan's Proof lines; E1 runs against the seam commit, which does not exist yet, so its SHA is written in check-red.sh when that commit is made, and the script checks that it differs from 0c8fc7b only in AppState.swift; the suite has 287 tests at 0c8fc7b
 ---
