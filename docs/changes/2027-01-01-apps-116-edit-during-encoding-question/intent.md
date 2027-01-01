@@ -1,9 +1,9 @@
 ---
 change: 2027-01-01-apps-116-edit-during-encoding-question
-status: draft
+status: accepted
 track: T1
 author: james
-accepted_by:
+accepted_by: claude
 linear: APPS-116
 source: linear
 build: not-started
