@@ -93,16 +93,19 @@ final class EditDuringReloadQuestionTests: XCTestCase {
         return (document, url)
     }
 
-    /// Answers the question, after changing the text to `text` when one is given.
-    private func answer(reload: Bool, editingTo text: String? = nil) {
+    /// Answers the question, after changing the text to `text` when one is given. With
+    /// `locking`, the editor then refuses edits, as a read-only text view does.
+    private func answer(reload: Bool, editingTo text: String? = nil, locking: Bool = false) {
         editedInQuestion = false
         app.askReload = { [unowned self] document, textDiffers in
             asked += 1
             saidTextDiffers = textDiffers
             if let text {
-                app.controller(for: document).replaceAllUndoable(text)
+                let controller = app.controller(for: document)
+                controller.replaceAllUndoable(text)
                 editedInQuestion = document.currentText.utf8.elementsEqual(text.utf8)
                 markedInQuestion = !document.lineMarkers.changedUnsaved.isEmpty
+                if locking { controller.textView.isEditable = false }
             }
             return reload
         }
@@ -171,18 +174,47 @@ final class EditDuringReloadQuestionTests: XCTestCase {
         expect(document.isDirty, false, "the tab counts as saved")
     }
 
-    /// Not in `check-red.sh`. A bookmark set before the question belongs to the text that
-    /// Reload puts back, so it stays.
-    func testReloadKeepsABookmarkWhenOnlyLineEndingsDifferedAndTheTextChangedDuringTheQuestion() throws {
+    /// Not in `check-red.sh`. The marks made before the question belong to the text that
+    /// Reload puts back, so they are as they were: the bookmark, and the lines marked as
+    /// changed, which a reload that leaves the text alone does not touch either.
+    func testReloadPutsTheMarksBackWhenOnlyLineEndingsDifferedAndTheTextChangedDuringTheQuestion() throws {
         let (document, url) = try unsavedTab()
         document.lineMarkers.bookmarks = [1]
-        answer(reload: true, editingTo: later)
+        let changedBefore = document.lineMarkers.changedUnsaved
+        try need(!changedBefore.isEmpty, "the first edit marked no line as changed")
+        answer(reload: true, editingTo: "one line only")
         try rewrite(url, with: mineWithCRLF)
         try needAskedOnce(textDiffers: false, withAnEdit: true)
         expect(text(of: document), Array(mine.utf8), "the tab shows the file's text")
         expect(document.isDirty, false, "the tab counts as saved")
-        expect(document.lineMarkers.changedUnsaved.isEmpty, true, "no line is marked as unsaved")
         expect(document.lineMarkers.bookmarks, [1], "the bookmark on the second line is still there")
+        expect(document.lineMarkers.changedUnsaved, changedBefore, "the lines marked as changed are as before the question")
+        expect(document.lineMarkers.changedSaved, [], "no other line is marked")
+    }
+
+    /// Not in `check-red.sh`. The edit is taken back as an edit of its own, which leaves the
+    /// undo history in place. A reload that replaces the whole text clears it.
+    func testReloadKeepsTheUndoHistoryWhenItTakesAnEditBack() throws {
+        let (document, url) = try unsavedTab()
+        answer(reload: true, editingTo: later)
+        try rewrite(url, with: mineWithCRLF)
+        try needAskedOnce(textDiffers: false, withAnEdit: true)
+        try need(text(of: document) == Array(mine.utf8) && !document.isDirty, "Reload did not put the file's text back")
+        let undo = try XCTUnwrap(app.controller(for: document).textView.undoManager, "the editor has no undo manager")
+        expect(undo.canUndo, true, "there is something to undo")
+    }
+
+    /// Not in `check-red.sh`. If the editor refuses the edit, the text is replaced all the same.
+    func testReloadShowsTheFileWhenTheEditorRefusesEdits() throws {
+        let (document, url) = try unsavedTab()
+        let view = app.controller(for: document).textView
+        defer { view.isEditable = true }
+        answer(reload: true, editingTo: later, locking: true)
+        try rewrite(url, with: mineWithCRLF)
+        try needAskedOnce(textDiffers: false, withAnEdit: true)
+        try need(!view.isEditable, "the editor still takes edits")
+        expect(text(of: document), Array(mine.utf8), "the tab shows the file's text")
+        expect(document.isDirty, false, "the tab counts as saved")
     }
 
     /// Not in `check-red.sh`: it passes on `de1c01a`. When the file's text differed from the

@@ -863,8 +863,8 @@ final class AppState: ObservableObject {
             // keeping makes the next save write to it.
             let reloadsUnasked = !isOtherFile && !document.isDirty && settings.autoReloadCleanDocuments && !asksBeforeReload
             // Taken before the question. When the texts are the same here, these are the
-            // bookmarks of the file's text too, and they are put back if the text is.
-            let bookmarksOfSameText = textChanged ? nil : document.lineMarkers.bookmarks
+            // marks of the file's text too, and they are put back if the text is.
+            let marksOfSameText = textChanged ? nil : document.lineMarkers
             let reload = reloadsUnasked
                 || promptReload(for: document, textChanged: textChanged, leadsTo: isOtherFile ? snapshot.file : nil)
             // Another tab may have taken the file while the question was open. Asked
@@ -873,16 +873,27 @@ final class AppState: ObservableObject {
             if reload {
                 // Compared again: asking makes the tab active, which sends "document.opened",
                 // and the question is modal. A plugin can change the text at either moment,
-                // and this branch marks the tab as saved (P2-37). `textChanged` still counts:
-                // replacing the text is also what clears the marks of unsaved lines.
+                // and this branch marks the tab as saved (P2-37).
                 let differsNow = !diskText.utf8.elementsEqual(document.currentText.utf8)
-                if differsNow || textChanged {
+                if textChanged {
                     let controller = controller(for: document)
                     let caret = controller.textView.selectedRange().location
                     controller.setTextProgrammatic(diskText)
-                    // Replacing the text drops every mark. The text put back is the one
-                    // these bookmarks were set on.
-                    if let bookmarksOfSameText { document.lineMarkers.bookmarks = bookmarksOfSameText }
+                    controller.jump(to: min(caret, controller.utf16Length), length: 0)
+                } else if differsNow, let marksOfSameText {
+                    // The texts were the same before the question, so this is an edit made
+                    // since. It is taken back as an edit of its own, so that whatever follows
+                    // an edit follows this one too: "document.changed", completion, undo.
+                    let controller = controller(for: document)
+                    let caret = controller.textView.selectedRange().location
+                    controller.replaceAllUndoable(diskText)
+                    if !diskText.utf8.elementsEqual(document.currentText.utf8) {
+                        // The editor refused the edit. Other text must not stay in a tab
+                        // that is marked as saved below.
+                        controller.setTextProgrammatic(diskText)
+                    }
+                    // The text is again the one these marks were made on.
+                    document.lineMarkers = marksOfSameText
                     controller.jump(to: min(caret, controller.utf16Length), length: 0)
                 }
                 // Reloading means matching the on-disk file completely: text,

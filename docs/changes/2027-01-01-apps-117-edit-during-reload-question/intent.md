@@ -36,6 +36,8 @@ Read in the code at `de1c01a`. Not reproduced yet; the question can be answered 
 - **R1** When the answer Reload is applied, the tab's text is compared again, by UTF-8 bytes, with
   the text of the file version the question was about, and is replaced by it if it differs. The
   encoding, the line endings and the saved mark are set as before.
+- **R2** If the texts differed at the first comparison, the text is replaced as before this change,
+  whatever the new comparison finds.
 
 ## Not in this change
 - Keeping an edit that was made while the reload question was open. Reload discards the tab's text,

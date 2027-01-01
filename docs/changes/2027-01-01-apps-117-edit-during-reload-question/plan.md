@@ -8,11 +8,14 @@ linear: APPS-117
 # Plan: a reload replaces the text if it differs when the reload is applied
 
 ## Files that change
-- `NoteClarity/App/AppState.swift`, `handleExternalChange`: in the branch that applies Reload, the
-  condition `if textChanged` also becomes true when a new comparison of the file's text with
-  `document.currentText`, by UTF-8 bytes, finds a difference. Nothing else in the branch changes. `textChanged` is still what the question is
-  asked with.
-- `NoteClarityTests/EditDuringReloadQuestionTests.swift`: new, nine tests; six are in `check-red.sh`. Each makes the tab unsaved
+- `NoteClarity/App/AppState.swift`, `handleExternalChange`, in the branch that applies Reload. The
+  first comparison, `textChanged`, is still what the question is asked with.
+  - If `textChanged` is true, the text is replaced as before this change.
+  - Otherwise the file's text is compared with `document.currentText` again, by UTF-8 bytes. If they
+    differ, the file's text is put back with the editor's undoable replacement. If the text then
+    still differs, it is replaced as in the first case. The tab's marks (bookmarks and changed
+    lines) are set to what they were before the question.
+- `NoteClarityTests/EditDuringReloadQuestionTests.swift`: new, eleven tests; six are in `check-red.sh`. Each makes the tab unsaved
   first, so that the question is asked, and answers it through `askReload`.
   - Fail before the fix, each with an edit made inside the question and the answer Reload: the file
     was rewritten with other line endings and the same text; the file was rewritten in another
@@ -81,3 +84,20 @@ From Codex round 2 on PR 49:
   in the condition. It is made first now, as R1 says.
 - Not changed: such a replacement also clears the undo history, as every reload that replaces the
   text does.
+
+From Codex round 3 on PR 49, a change of design:
+- **Three rounds each found something else that replacing the whole text resets or leaves stale** in
+  the one case this change adds: the marks of unsaved lines, the bookmarks, then Markdown Preview
+  and word completion, which are not told of such a replacement. The case is an edit made since the
+  first comparison, so it is now taken back as an edit: the editor's undoable replacement, which
+  goes the way every edit goes. The marks are set to what they were before the question, because
+  the text is again the one they were made on. The bookmark handling of round 2 is part of that.
+- The whole-text replacement is used in the new case only if the editor refuses the edit. Tested by
+  `testReloadShowsTheFileWhenTheEditorRefusesEdits`.
+- The undo history is kept in the new case. Tested by
+  `testReloadKeepsTheUndoHistoryWhenItTakesAnEditBack`. This replaces the "Not changed" line of
+  round 2.
+- When the texts differed at the first comparison, the branch is as on `de1c01a`. Intent has this
+  as R2.
+- What round 3 found about Markdown Preview and word completion holds for every reload that
+  replaces the text, before this change too. It is P2-40 in the findings list (APPS-120).
