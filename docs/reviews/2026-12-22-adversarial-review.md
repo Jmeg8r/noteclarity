@@ -381,8 +381,10 @@ Open, reported by Codex rounds 1 and 2 on PR 45 as already on `main`. Read in th
   Plugin editor calls act on the active tab. If that changed while a question was open, it is not the
   tab being saved, and an earlier Don't Save answer for it drops the edit too (`AppState.swift`,
   `handleTermination`).
-- **P2-36 (APPS-116) An edit made while the encoding question is open is marked saved but not
-  written**, because the text is taken before the question (`AppState.swift`, `write`).
+- **P2-36 (fixed by PR 48) An edit made while the encoding question is open is marked saved but not
+  written**, because the text is taken before the question (`AppState.swift`, `write`). The save now
+  stops if the text is not the same after the answer. Shown by tests in PR 48, which answer the
+  question in place of the modal window. APPS-116.
 - **P2-37 (APPS-117) A reload that changes only the encoding or line endings can mark a plugin's edit
   as saved.** Whether the text differs is decided before the question makes the tab active
   (`AppState.swift`, `handleExternalChange`).

@@ -6,10 +6,15 @@ author: james
 accepted_by: claude
 linear: APPS-116
 source: linear
-build: not-started
+build: done
 risk: medium
 risk_reason: "Decides whether a save writes the file and marks the tab as saved; when wrong, text that is only in the tab is lost when the tab closes."
-touches: []
+touches:
+  - NoteClarity/App/AppState.swift
+  - NoteClarityTests/EditDuringEncodingQuestionTests.swift
+  - README.md
+  - docs/reviews/2026-12-22-adversarial-review.md
+  - docs/changes/2027-01-01-apps-116-edit-during-encoding-question/
 ---
 # Intent: a save stops if the text changed while the encoding question was open
 
