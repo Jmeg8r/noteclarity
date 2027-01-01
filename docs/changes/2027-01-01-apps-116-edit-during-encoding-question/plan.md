@@ -65,8 +65,8 @@ none
 - **Ask again with the new text.** A plugin that keeps changing the text would keep the question
   coming back.
 - **Count edits instead of comparing text** (Codex's suggestion: the editor's generation, which goes
-  up on every edit). A restored tab that has never been shown has no editor and so no generation,
-  and an editor can be made while the question is open. Comparing the text works in both cases, needs
+  up on every edit). A restored tab may not have an editor yet, and so no generation, and an editor
+  can be made later, also while the question is open. Comparing the text works in both cases, needs
   nothing new, and treats an edit that was undone as no change.
 - **Drive the real alert from the tests.** The project's rule is that tests never open a modal window.
 
@@ -80,3 +80,10 @@ From Codex round 1 on PR 48:
 - **Two tests lacked assertions the plan named.** Added, and the plan says what each test checks.
 - The tests look only at new messages, check that the edit in the question took place, state the
   lossy bytes themselves, and a seventh test covers the byte comparison.
+
+From Codex round 2 on PR 48:
+- **The excluded reload was described too firmly.** After a reload the save stops only if the text
+  differs; the sentence in intent.md says that now.
+- The test helper checks the text it sets by bytes, so the seventh test knows its starting text.
+- Not taken (P3): the tests do not put back the recent-files list or the Find scope, as
+  `SavingQuestionTests` does not either. They run on the scratch profile.

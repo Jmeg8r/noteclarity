@@ -46,8 +46,9 @@ it yet.
 - Writing the new text under the answer given for the old one. The user answered for the text they
   could see.
 - A change to the encoding or the line ending while the question is open.
-- A reload accepted while the question is open. It replaces the text and marks the tab as saved;
-  the save then stops and leaves that as it is.
+- A reload accepted while the question is open. The reload can mark the tab as saved. The answer to
+  the encoding question stops the save only if the text then differs from the text taken before the
+  question.
 - A change while the mixed line endings question is open. The text is taken after that question.
 - A change while a Save As panel or a close question is open (P2-18 to P2-20, APPS-93).
 - P2-35, P2-37 and P2-38.

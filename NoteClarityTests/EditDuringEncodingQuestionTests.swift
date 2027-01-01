@@ -70,7 +70,7 @@ final class EditDuringEncodingQuestionTests: XCTestCase {
 
     private func edit(_ document: Document, to text: String) throws {
         app.controller(for: document).replaceAllUndoable(text)
-        try need(document.isDirty && document.currentText == text, "the edit did not make the tab dirty")
+        try need(document.isDirty && document.currentText.utf8.elementsEqual(text.utf8), "the edit did not make the tab dirty with this text")
     }
 
     /// A Latin-1 tab whose file holds "saved" and whose unsaved text Latin-1 cannot hold.
