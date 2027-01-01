@@ -4,7 +4,8 @@
 #       three controls pass.
 # WHY: exit 65 alone also means "did not compile", so this checks which tests failed; it takes the
 #      test file from a commit, so the tests it proves red are the ones that ship; and it checks
-#      that the seam commit differs from main as released only in one source file.
+#      that the seam commit changes one source file, and that nothing but this change's three
+#      documents lies between it and main as released.
 set -euo pipefail
 released=0c8fc7ba93ff707c142ffb2154ffa481bd57df48
 base=814f270772ad74be8031275d9c6f1b0bfa22d064
@@ -28,9 +29,13 @@ for test in "${red[@]}" "${controls[@]}"; do only+=("-only-testing:NoteClarityTe
 for commit in "$released" "$base"; do
     git -C "$repo" cat-file -e "$commit^{commit}" || { echo "commit $commit not found" >&2; exit 1; }
 done
-changed=$(git -C "$repo" diff --name-only "$released" "$base" -- . ':(exclude)docs')
-[[ $changed == NoteClarity/App/AppState.swift ]] \
-    || { echo "the seam commit changes more than AppState.swift: $changed" >&2; exit 1; }
+folder=docs/changes/2027-01-01-apps-116-edit-during-encoding-question
+seam=$(git -C "$repo" diff --name-only "$base^" "$base")
+[[ $seam == NoteClarity/App/AppState.swift ]] \
+    || { echo "the seam commit changes more than AppState.swift: $seam" >&2; exit 1; }
+before=$(git -C "$repo" diff --name-only "$released" "$base^" | sort | tr '\n' ' ')
+[[ $before == "$folder/evals.md $folder/intent.md $folder/plan.md " ]] \
+    || { echo "more than this change's three documents lies before the seam commit: $before" >&2; exit 1; }
 scratch=$(mktemp -d)
 trap 'git -C "$repo" worktree remove --force "$scratch/red" 2>/dev/null; rm -rf "$scratch"' EXIT
 git -C "$repo" worktree add --detach "$scratch/red" "$base" >/dev/null 2>&1

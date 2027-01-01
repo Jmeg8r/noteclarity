@@ -375,7 +375,8 @@ says so.
 - Also from round 1, P3: `DraftBackups.prune` forgets a draft it could not look at, so that
   file is never cleaned up.
 
-Open, reported by Codex rounds 1 and 2 on PR 45 as already on `main`. Read in the code, not reproduced.
+Open unless marked, reported by Codex rounds 1 and 2 on PR 45 as already on `main`. Read in the code,
+not reproduced, unless an entry says otherwise.
 
 - **P2-35 (APPS-115) A plugin's edit on save can land in another tab and be discarded by a quit.**
   Plugin editor calls act on the active tab. If that changed while a question was open, it is not the

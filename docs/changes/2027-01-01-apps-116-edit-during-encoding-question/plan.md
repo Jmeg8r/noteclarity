@@ -15,12 +15,14 @@ linear: APPS-116
   - In `write`, after the answers "Convert to UTF-8" and "Save Lossy" and before anything is
     changed, the document's text is compared with the text taken at the start, by UTF-8 bytes. If
     they differ, `write` shows "“NAME” changed while the question was open. Nothing was saved." and
-    returns false. The tab is already unsaved, because an edit marks it.
-- `NoteClarityTests/EditDuringEncodingQuestionTests.swift`: new, six tests.
+    returns false. It does not touch the unsaved mark: an edit has set it already.
+- `NoteClarityTests/EditDuringEncodingQuestionTests.swift`: new, seven tests.
   - Fail before the fix: Convert after an edit; Save Lossy after an edit; closing a tab with the
-    answer Save, then Convert after an edit. Each checks that the save reports failure, the tab is
-    unsaved, the file holds its old bytes and the encoding is unchanged; the closing test checks that
-    the tab is still open.
+    answer Save, then Convert after an edit. Each checks that the tab is unsaved, the file holds its
+    old bytes and the encoding is unchanged. The two direct saves also check that the save reports
+    failure and that the message is new; the closing test checks that the tab is still open.
+  - A seventh test, not in `check-red.sh`: the text changes only from a composed to a decomposed
+    "é", which Swift's string comparison calls equal, and the save still stops.
   - Controls, pass before and after: Convert without an edit writes UTF-8 and marks the tab saved;
     Save Lossy without an edit writes and marks the tab saved; Cancel writes nothing.
 - `docs/changes/2027-01-01-apps-116-edit-during-encoding-question/check-red.sh`: runs the six tests
@@ -42,8 +44,9 @@ linear: APPS-116
 - The message needs a main window, as the other save messages do.
 - The comparison reads the whole text once more, only on saves that asked the question.
 - The red tests cannot run on `0c8fc7b` itself, because the question cannot be answered there. They
-  run on the seam commit, and `check-red.sh` checks that this commit differs from `0c8fc7b` only in
-  `AppState.swift`.
+  run on the seam commit. `check-red.sh` checks that this commit changes only `AppState.swift`
+  against its parent, and that the parent differs from `0c8fc7b` only in this change's intent.md,
+  plan.md and evals.md.
 
 ## Agent pattern
 none
@@ -62,7 +65,18 @@ none
 - **Ask again with the new text.** A plugin that keeps changing the text would keep the question
   coming back.
 - **Count edits instead of comparing text** (Codex's suggestion: the editor's generation, which goes
-  up on every edit). A tab that is not shown has no editor and so no generation, and an editor can be
-  made while the question is open. Comparing the text works in both cases, needs nothing new, and
-  treats an edit that was undone as no change.
+  up on every edit). A restored tab that has never been shown has no editor and so no generation,
+  and an editor can be made while the question is open. Comparing the text works in both cases, needs
+  nothing new, and treats an edit that was undone as no change.
 - **Drive the real alert from the tests.** The project's rule is that tests never open a modal window.
+
+## Deviations
+From Codex round 1 on PR 48:
+- **R1 said the tab stays unsaved.** A reload accepted during the question marks it saved, and the
+  stopped save leaves that alone. R1 now says the save does not mark the tab as saved.
+- **The README sentence covered Cancel, an undone edit and a closed window.** It is narrowed.
+- **E1 said the seam commit differs from `0c8fc7b` only in `AppState.swift`.** The three documents
+  of this change differ too. The row was reopened and reworded, and `check-red.sh` checks both steps.
+- **Two tests lacked assertions the plan named.** Added, and the plan says what each test checks.
+- The tests look only at new messages, check that the edit in the question took place, state the
+  lossy bytes themselves, and a seventh test covers the byte comparison.
