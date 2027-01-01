@@ -65,59 +65,30 @@ none
 - **Ask again.** Same objection.
 
 ## Deviations
-From Codex round 1 on PR 49:
-- **The first fix replaced `textChanged` by the new comparison.** If the file's text differed from
-  the start and an edit during the question made the tab equal to it, Reload then skipped the
-  replacement, which is also what clears the marks of unsaved lines, and the saved tab kept orange
-  marks. The condition is now `textChanged` or the new comparison. Tested by
-  `testReloadClearsTheUnsavedMarksWhenAnEditMadeTheTextEqualToTheFile`, which is not in
-  `check-red.sh` because it passes on `de1c01a`.
-- A test covers the byte comparison: the text changes only from a composed to a decomposed "é".
-- The option "stop the reload" said the question would come back; it says "could" now.
+The first plan was to put the file's text back into the tab when it differed as Reload was applied.
+It was built twice and reviewed in four rounds on PR 49:
+- Rounds 1 to 3: the text was replaced as a whole.
+- Round 4: the text was put back as an undoable edit.
 
-From Codex round 2 on PR 49:
-- **Replacing the text drops every mark, bookmarks too.** When the texts were the same at the first
-  comparison, a bookmark set before the question was kept on `de1c01a` and lost once the new
-  comparison made Reload replace the text. The bookmarks are now taken before the question in that
-  case and put back after the replacement: the text put back is the one they were set on. Tested by
-  `testReloadKeepsABookmarkWhenOnlyLineEndingsDifferedAndTheTextChangedDuringTheQuestion`.
-- **The new comparison was skipped when the texts differed from the start,** because it came second
-  in the condition. It is made first now, as R1 says.
-- Not changed: such a replacement also clears the undo history, as every reload that replaces the
-  text does.
+Each round failed on what putting the text back did to other state of the editor. The findings and
+the answers are in the verdicts posted on PR 49 (comments 44710, 44714, 44723 and 44734) and in the
+note on the first change of design (comment 44732). None of that code is in this change.
 
-From Codex round 3 on PR 49, a change of design:
-- **Three rounds each found something else that replacing the whole text resets or leaves stale** in
-  the one case this change adds: the marks of unsaved lines, the bookmarks, then Markdown Preview
-  and word completion, which are not told of such a replacement. The case is an edit made since the
-  first comparison, so it is now taken back as an edit: the editor's undoable replacement, which
-  goes the way every edit goes. The marks are set to what they were before the question, because
-  the text is again the one they were made on. The bookmark handling of round 2 is part of that.
-- The whole-text replacement is used in the new case only if the editor refuses the edit. Tested by
-  `testReloadShowsTheFileWhenTheEditorRefusesEdits`.
-- The undo history is kept in the new case. Tested by
-  `testReloadKeepsTheUndoHistoryWhenItTakesAnEditBack`. This replaces the "Not changed" line of
-  round 2.
-- When the texts differed at the first comparison, the branch is as on `de1c01a`. Intent has this
-  as R2.
-- What round 3 found about Markdown Preview and word completion holds for every reload that
-  replaces the text, before this change too. It is P2-40 in the findings list (APPS-120).
-
-From Codex round 4 on PR 49, a second change of design, decided by James ("Keep the edit"):
-- **Round 4 found five more P2s**, four of them in what the undoable replacement does to other
-  state of the editor: bookmarks after Undo, one more `document.changed`, the word cache, and what
-  the plan said about undo.
-- Every way of putting the file's text back touched other state of the editor. So the text is no
-  longer put back. In the case of R1 the tab keeps its text, and counts as unsaved if its text
-  differs when Reload is applied. The fix is one line, and the editor is not touched.
-- Everything under rounds 1 to 3 above describes code that is no longer in this change. The tests
-  for marks being put back, for the undo history and for an editor that refuses edits are gone with
-  it. `testReloadClearsTheUnsavedMarksWhenAnEditMadeTheTextEqualToTheFile` stays, for R2.
-- intent.md was rewritten: R1 is the new outcome, R2 as before.
-- The entry for P2-40 in the findings list names the replacement it is about and its two effects.
+After round 4 James decided the design of this plan ("Keep the edit"): the text is not put back. In
+the case of R1 the tab keeps its text, and counts as unsaved if its text differs when Reload is
+applied. The fix is one line, and the editor is not touched.
+- intent.md was rewritten: R1 is the new outcome, and R2 says that the other case is as before.
+- `testReloadClearsTheUnsavedMarksWhenAnEditMadeTheTextEqualToTheFile` was written after round 1 and
+  stays, for R2.
+- P2-39 and P2-40 in the findings list were found on the way and are not fixed here.
 
 From Codex round 5 on PR 49:
 - Two sentences were narrowed: the one above about R1, which lacked "if its text differs", and the
   entry for P2-40, which now says the rebuild is scheduled when word completion is on.
 - An older comment in the Reload branch said that reloading matches the file completely. It now
   says what the branch does.
+
+From Codex round 6 on PR 49:
+- The record of rounds 1 to 4 in this section described the findings on the earlier designs, and one
+  sentence described one of them wrongly. The record is cut down to the lines above; the detail is
+  in the comments named there.
