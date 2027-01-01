@@ -1,7 +1,7 @@
 ---
 change: 2027-01-01-apps-117-edit-during-reload-question
-status: draft
-accepted_by:
+status: accepted
+accepted_by: james       # 2027-01-01, in conversation ("Accept evals")
 risk: medium
 note: written 2027-01-01 before any code commit; rows map to the plan's Proof lines; E1 is pinned to de1c01a, where the suite has 295 tests
 ---
