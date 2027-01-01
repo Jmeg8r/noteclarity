@@ -171,6 +171,20 @@ final class EditDuringReloadQuestionTests: XCTestCase {
         expect(document.isDirty, false, "the tab counts as saved")
     }
 
+    /// Not in `check-red.sh`. A bookmark set before the question belongs to the text that
+    /// Reload puts back, so it stays.
+    func testReloadKeepsABookmarkWhenOnlyLineEndingsDifferedAndTheTextChangedDuringTheQuestion() throws {
+        let (document, url) = try unsavedTab()
+        document.lineMarkers.bookmarks = [1]
+        answer(reload: true, editingTo: later)
+        try rewrite(url, with: mineWithCRLF)
+        try needAskedOnce(textDiffers: false, withAnEdit: true)
+        expect(text(of: document), Array(mine.utf8), "the tab shows the file's text")
+        expect(document.isDirty, false, "the tab counts as saved")
+        expect(document.lineMarkers.changedUnsaved.isEmpty, true, "no line is marked as unsaved")
+        expect(document.lineMarkers.bookmarks, [1], "the bookmark on the second line is still there")
+    }
+
     /// Not in `check-red.sh`: it passes on `de1c01a`. When the file's text differed from the
     /// start, Reload replaces the text even if an edit during the question made it equal,
     /// because replacing is what clears the marks of unsaved lines.

@@ -12,7 +12,7 @@ linear: APPS-117
   condition `if textChanged` also becomes true when a new comparison of the file's text with
   `document.currentText`, by UTF-8 bytes, finds a difference. Nothing else in the branch changes. `textChanged` is still what the question is
   asked with.
-- `NoteClarityTests/EditDuringReloadQuestionTests.swift`: new, eight tests; six are in `check-red.sh`. Each makes the tab unsaved
+- `NoteClarityTests/EditDuringReloadQuestionTests.swift`: new, nine tests; six are in `check-red.sh`. Each makes the tab unsaved
   first, so that the question is asked, and answers it through `askReload`.
   - Fail before the fix, each with an edit made inside the question and the answer Reload: the file
     was rewritten with other line endings and the same text; the file was rewritten in another
@@ -39,7 +39,7 @@ linear: APPS-117
   Before, when the texts were the same at the first comparison, it stayed in the tab, marked as
   saved. The question says
   that unsaved changes will be discarded only if the tab was unsaved when the question was built.
-- The comparison reads the whole text once more, each time a reload is applied.
+- The comparison can read the whole text once more, each time a reload is applied.
 
 ## Agent pattern
 none
@@ -70,3 +70,14 @@ From Codex round 1 on PR 49:
   `check-red.sh` because it passes on `de1c01a`.
 - A test covers the byte comparison: the text changes only from a composed to a decomposed "é".
 - The option "stop the reload" said the question would come back; it says "could" now.
+
+From Codex round 2 on PR 49:
+- **Replacing the text drops every mark, bookmarks too.** When the texts were the same at the first
+  comparison, a bookmark set before the question was kept on `de1c01a` and lost once the new
+  comparison made Reload replace the text. The bookmarks are now taken before the question in that
+  case and put back after the replacement: the text put back is the one they were set on. Tested by
+  `testReloadKeepsABookmarkWhenOnlyLineEndingsDifferedAndTheTextChangedDuringTheQuestion`.
+- **The new comparison was skipped when the texts differed from the start,** because it came second
+  in the condition. It is made first now, as R1 says.
+- Not changed: such a replacement also clears the undo history, as every reload that replaces the
+  text does.

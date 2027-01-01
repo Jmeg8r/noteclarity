@@ -862,6 +862,9 @@ final class AppState: ObservableObject {
             // Never without asking when it is another file: reloading shows it and
             // keeping makes the next save write to it.
             let reloadsUnasked = !isOtherFile && !document.isDirty && settings.autoReloadCleanDocuments && !asksBeforeReload
+            // Taken before the question. When the texts are the same here, these are the
+            // bookmarks of the file's text too, and they are put back if the text is.
+            let bookmarksOfSameText = textChanged ? nil : document.lineMarkers.bookmarks
             let reload = reloadsUnasked
                 || promptReload(for: document, textChanged: textChanged, leadsTo: isOtherFile ? snapshot.file : nil)
             // Another tab may have taken the file while the question was open. Asked
@@ -872,10 +875,14 @@ final class AppState: ObservableObject {
                 // and the question is modal. A plugin can change the text at either moment,
                 // and this branch marks the tab as saved (P2-37). `textChanged` still counts:
                 // replacing the text is also what clears the marks of unsaved lines.
-                if textChanged || !diskText.utf8.elementsEqual(document.currentText.utf8) {
+                let differsNow = !diskText.utf8.elementsEqual(document.currentText.utf8)
+                if differsNow || textChanged {
                     let controller = controller(for: document)
                     let caret = controller.textView.selectedRange().location
                     controller.setTextProgrammatic(diskText)
+                    // Replacing the text drops every mark. The text put back is the one
+                    // these bookmarks were set on.
+                    if let bookmarksOfSameText { document.lineMarkers.bookmarks = bookmarksOfSameText }
                     controller.jump(to: min(caret, controller.utf16Length), length: 0)
                 }
                 // Reloading means matching the on-disk file completely: text,
