@@ -696,7 +696,15 @@ final class AppState: ObservableObject {
             // Exact encoding impossible (e.g. emoji into Latin-1). Never
             // substitute silently (P1-04) — conversion, loss, or cancel is the
             // user's explicit call.
-            switch askUnencodableSave(document) {
+            let choice = askUnencodableSave(document)
+            // The question is modal, and work that was already queued still runs while it is
+            // open. The answer was given for the text taken above: writing that text and
+            // marking the tab saved would lose whatever the tab holds now (P2-36).
+            if choice != .cancel, !document.currentText.utf8.elementsEqual(buffer.utf8) {
+                showToast("“\(document.displayName)” changed while the question was open. Nothing was saved.")
+                return false
+            }
+            switch choice {
             case .convertToUTF8:
                 document.encoding = .utf8
                 serialized = ending.textForSave(buffer) { FileEncoding.utf8.encodeExact($0) }
