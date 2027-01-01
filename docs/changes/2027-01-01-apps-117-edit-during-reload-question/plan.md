@@ -9,10 +9,10 @@ linear: APPS-117
 
 ## Files that change
 - `NoteClarity/App/AppState.swift`, `handleExternalChange`: in the branch that applies Reload, the
-  condition `if textChanged` becomes a new comparison of the file's text with `document.currentText`
-  by UTF-8 bytes. Nothing else in the branch changes. `textChanged` is still what the question is
+  condition `if textChanged` also becomes true when a new comparison of the file's text with
+  `document.currentText`, by UTF-8 bytes, finds a difference. Nothing else in the branch changes. `textChanged` is still what the question is
   asked with.
-- `NoteClarityTests/EditDuringReloadQuestionTests.swift`: new, six tests. Each makes the tab unsaved
+- `NoteClarityTests/EditDuringReloadQuestionTests.swift`: new, eight tests; six are in `check-red.sh`. Each makes the tab unsaved
   first, so that the question is asked, and answers it through `askReload`.
   - Fail before the fix, each with an edit made inside the question and the answer Reload: the file
     was rewritten with other line endings and the same text; the file was rewritten in another
@@ -56,6 +56,17 @@ none
   endings and other text after the user chose Reload, and the question may have said that unsaved
   changes will be discarded.
 - **Stop the reload if the text changed after the question was built,** as APPS-116 does for a save.
-  The outside change would stay unanswered and be asked about again, and a plugin that keeps editing
-  would keep the question coming back. It is the answer to P2-39 if James wants one.
+  The outside change would stay unanswered and could be asked about again while the file and the
+  tab still differ, and a plugin that keeps editing could keep the question coming back. It is the answer to P2-39 if James wants one.
 - **Ask again.** Same objection.
+
+## Deviations
+From Codex round 1 on PR 49:
+- **The first fix replaced `textChanged` by the new comparison.** If the file's text differed from
+  the start and an edit during the question made the tab equal to it, Reload then skipped the
+  replacement, which is also what clears the marks of unsaved lines, and the saved tab kept orange
+  marks. The condition is now `textChanged` or the new comparison. Tested by
+  `testReloadClearsTheUnsavedMarksWhenAnEditMadeTheTextEqualToTheFile`, which is not in
+  `check-red.sh` because it passes on `de1c01a`.
+- A test covers the byte comparison: the text changes only from a composed to a decomposed "é".
+- The option "stop the reload" said the question would come back; it says "could" now.

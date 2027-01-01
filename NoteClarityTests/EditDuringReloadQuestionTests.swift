@@ -13,14 +13,19 @@ final class EditDuringReloadQuestionTests: XCTestCase {
     /// How often the reload question was asked, and whether it said that the text differs.
     private var asked = 0
     private var saidTextDiffers: Bool?
-    /// Whether the edit made inside the question took place.
+    /// Whether the edit made inside the question took place, and whether it left marks of
+    /// unsaved lines.
     private var editedInQuestion = false
+    private var markedInQuestion = false
 
     /// The tab's unsaved text, the text a plugin would put there during the question, and
     /// a text another program would write.
     private let mine = "mine\ntext\n"
     private let later = "later\ntext\n"
     private let theirs = "theirs\ntext\n"
+    /// One text with its "é" as one code point and as two. Swift calls the two strings equal.
+    private let composed = "caf\u{E9}\ntext\n"
+    private let decomposed = "cafe\u{301}\ntext\n"
 
     override func setUpWithError() throws {
         // First, before anything is touched: these tests rewrite the session file of the
@@ -63,11 +68,14 @@ final class EditDuringReloadQuestionTests: XCTestCase {
 
     private func text(of document: Document) -> [UInt8] { Array(document.currentText.utf8) }
 
-    private var mineWithCRLF: Data { Data(mine.replacingOccurrences(of: "\n", with: "\r\n").utf8) }
+    private func withCRLF(_ text: String) -> Data { Data(text.replacingOccurrences(of: "\n", with: "\r\n").utf8) }
+    private var mineWithCRLF: Data { withCRLF(mine) }
+
+    private func unsavedTab() throws -> (document: Document, url: URL) { try unsavedTab(holding: mine) }
 
     /// An active tab on a UTF-8 file with LF endings, holding `mine` as unsaved text, so
     /// that a change to the file is asked about.
-    private func unsavedTab() throws -> (document: Document, url: URL) {
+    private func unsavedTab(holding mine: String) throws -> (document: Document, url: URL) {
         let url = folder!.appendingPathComponent("note.txt")
         try Data("saved\ntext\n".utf8).write(to: url)
         app.open(urls: [url])
@@ -94,6 +102,7 @@ final class EditDuringReloadQuestionTests: XCTestCase {
             if let text {
                 app.controller(for: document).replaceAllUndoable(text)
                 editedInQuestion = document.currentText.utf8.elementsEqual(text.utf8)
+                markedInQuestion = !document.lineMarkers.changedUnsaved.isEmpty
             }
             return reload
         }
@@ -149,6 +158,31 @@ final class EditDuringReloadQuestionTests: XCTestCase {
         expect(text(of: document), Array(mine.utf8), "the tab shows the file's text")
         expect(document.isDirty, false, "the tab counts as saved")
         expect(document.lineEnding, .crlf, "the tab has the file's line endings")
+    }
+
+    /// Not in `check-red.sh`. Swift's `==` calls these two texts equal; their bytes differ.
+    func testReloadShowsTheFileWhenTheChangeOnlyDecomposedACharacter() throws {
+        try need(decomposed == composed && !decomposed.utf8.elementsEqual(composed.utf8), "the two texts are not equal as strings with different bytes")
+        let (document, url) = try unsavedTab(holding: composed)
+        answer(reload: true, editingTo: decomposed)
+        try rewrite(url, with: withCRLF(composed))
+        try needAskedOnce(textDiffers: false, withAnEdit: true)
+        expect(text(of: document), Array(composed.utf8), "the tab shows the file's text, byte for byte")
+        expect(document.isDirty, false, "the tab counts as saved")
+    }
+
+    /// Not in `check-red.sh`: it passes on `de1c01a`. When the file's text differed from the
+    /// start, Reload replaces the text even if an edit during the question made it equal,
+    /// because replacing is what clears the marks of unsaved lines.
+    func testReloadClearsTheUnsavedMarksWhenAnEditMadeTheTextEqualToTheFile() throws {
+        let (document, url) = try unsavedTab()
+        answer(reload: true, editingTo: theirs)
+        try rewrite(url, with: Data(theirs.utf8))
+        try needAskedOnce(textDiffers: true, withAnEdit: true)
+        try need(markedInQuestion, "the edit inside the question left no marks of unsaved lines")
+        expect(text(of: document), Array(theirs.utf8), "the tab shows the file's text")
+        expect(document.isDirty, false, "the tab counts as saved")
+        expect(document.lineMarkers.changedUnsaved.isEmpty, true, "no line is marked as unsaved")
     }
 
     // MARK: Controls
