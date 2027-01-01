@@ -1,9 +1,9 @@
 ---
 change: 2027-01-01-apps-117-edit-during-reload-question
-status: draft
+status: accepted
 track: T1
 author: james
-accepted_by:
+accepted_by: claude
 linear: APPS-117
 source: linear
 build: not-started
