@@ -13,10 +13,16 @@ final class EditDuringEncodingQuestionTests: XCTestCase {
     private var originalAskSave: ((Document) -> AppState.SaveChoice)!
     /// How often the encoding question was asked.
     private var asked = 0
+    /// Whether the edit made inside the question took place.
+    private var editedInQuestion = false
+    /// Messages that were on screen before the save under test.
+    private var shown: Set<UUID> = []
 
     /// Latin-1 holds the first word and not the emoji.
     private let unsaved = "caf\u{E9} \u{1F600}"
     private let later = "later \u{1F600}"
+    /// The unsaved text with its "é" as two code points. Swift calls the two strings equal.
+    private let decomposed = "cafe\u{301} \u{1F600}"
     private let onDisk = Data("saved".utf8)
 
     override func setUpWithError() throws {
@@ -83,29 +89,42 @@ final class EditDuringEncodingQuestionTests: XCTestCase {
         document.encoding = .latin1
         try edit(document, to: unsaved)
         try need(FileEncoding.latin1.encodeExact(unsaved) == nil, "Latin-1 can hold the text, so nothing would be asked")
+        shown = Set(app.toasts.map(\.id))
         return (document, url)
     }
 
-    /// Answers the question, after changing the text when `editing` is set.
-    private func answer(_ choice: AppState.UnencodableSaveChoice, editing: Bool) {
+    /// Answers the question, after changing the text to `text` when one is given.
+    private func answer(_ choice: AppState.UnencodableSaveChoice, editingTo text: String? = nil) {
         app.askUnencodableSave = { [unowned self] document in
             asked += 1
-            if editing { app.controller(for: document).replaceAllUndoable(later) }
+            if let text {
+                app.controller(for: document).replaceAllUndoable(text)
+                editedInQuestion = document.currentText.utf8.elementsEqual(text.utf8)
+            }
             return choice
         }
     }
 
+    /// Only a message that the save under test added counts.
     private var saidWhy: Bool {
-        app.toasts.contains { $0.text.contains("changed while the question was open") && $0.text.contains("Nothing was saved") }
+        app.toasts.contains {
+            !shown.contains($0.id) && $0.text.contains("changed while the question was open") && $0.text.contains("Nothing was saved")
+        }
+    }
+
+    /// The question was asked once, and the edit inside it took place.
+    private func needAskedOnceWithAnEdit() throws {
+        try need(asked == 1, "the question was asked \(asked) times")
+        try need(editedInQuestion, "the edit inside the question did not take place")
     }
 
     // MARK: P2-36 the text changes while the question is open
 
     func testConvertStopsWhenTheTextChangedDuringTheQuestion() throws {
         let (document, url) = try latin1Tab()
-        answer(.convertToUTF8, editing: true)
+        answer(.convertToUTF8, editingTo: later)
         let saved = app.save(document)
-        try need(asked == 1, "the question was asked \(asked) times")
+        try needAskedOnceWithAnEdit()
         expect(saved, false, "the save reports that it did not save")
         expect(document.isDirty, true, "the text still counts as unsaved")
         expect(bytes(url), onDisk, "the file is left alone")
@@ -116,32 +135,47 @@ final class EditDuringEncodingQuestionTests: XCTestCase {
 
     func testSaveLossyStopsWhenTheTextChangedDuringTheQuestion() throws {
         let (document, url) = try latin1Tab()
-        answer(.saveLossy, editing: true)
+        answer(.saveLossy, editingTo: later)
         let saved = app.save(document)
-        try need(asked == 1, "the question was asked \(asked) times")
+        try needAskedOnceWithAnEdit()
         expect(saved, false, "the save reports that it did not save")
         expect(document.isDirty, true, "the text still counts as unsaved")
         expect(bytes(url), onDisk, "the file is left alone")
+        expect(document.encoding, .latin1, "the encoding is not changed")
         expect(document.currentText, later, "the tab keeps the later text")
         expect(saidWhy, true, "a message says why")
     }
 
     func testClosingKeepsATabWhoseTextChangedDuringTheQuestion() throws {
         let (document, url) = try latin1Tab()
-        answer(.convertToUTF8, editing: true)
+        answer(.convertToUTF8, editingTo: later)
         app.askSaveBeforeClosing = { _ in .save }
         app.requestClose(document)
-        try need(asked == 1, "the question was asked \(asked) times")
+        try needAskedOnceWithAnEdit()
         expect(ownTabs.map(\.currentText), [later], "the tab stays open with the later text")
         expect(document.isDirty, true, "the text still counts as unsaved")
         expect(bytes(url), onDisk, "the file is left alone")
+        expect(document.encoding, .latin1, "the encoding is not changed")
+    }
+
+    /// Not in `check-red.sh`. Swift's `==` calls these two texts equal; their bytes differ.
+    func testAChangeThatOnlyDecomposesACharacterStopsTheSave() throws {
+        let (document, url) = try latin1Tab()
+        try need(decomposed == unsaved && !decomposed.utf8.elementsEqual(unsaved.utf8), "the two texts are not equal as strings with different bytes")
+        answer(.convertToUTF8, editingTo: decomposed)
+        let saved = app.save(document)
+        try needAskedOnceWithAnEdit()
+        expect(saved, false, "the save reports that it did not save")
+        expect(bytes(url), onDisk, "the file is left alone")
+        expect(document.encoding, .latin1, "the encoding is not changed")
+        expect(saidWhy, true, "a message says why")
     }
 
     // MARK: Controls: nothing changes while the question is open
 
     func testConvertWithoutAChangeSavesAsUTF8() throws {
         let (document, url) = try latin1Tab()
-        answer(.convertToUTF8, editing: false)
+        answer(.convertToUTF8)
         let saved = app.save(document)
         try need(asked == 1, "the question was asked \(asked) times")
         expect(saved, true, "the save reports success")
@@ -152,18 +186,21 @@ final class EditDuringEncodingQuestionTests: XCTestCase {
 
     func testSaveLossyWithoutAChangeSaves() throws {
         let (document, url) = try latin1Tab()
-        answer(.saveLossy, editing: false)
+        answer(.saveLossy)
         let saved = app.save(document)
         try need(asked == 1, "the question was asked \(asked) times")
         expect(saved, true, "the save reports success")
         expect(document.isDirty, false, "the text counts as saved")
-        expect(bytes(url), FileEncoding.latin1.encodeLossy(unsaved), "the file holds the text with the emoji replaced")
+        // "caf", é as the one Latin-1 byte, a space, then question marks in place of the emoji.
+        let written = bytes(url) ?? Data()
+        expect(Array(written.prefix(5)), [0x63, 0x61, 0x66, 0xE9, 0x20], "the file holds the Latin-1 text up to the emoji")
+        expect(written.count > 5 && written.dropFirst(5).allSatisfy { $0 == 0x3F }, true, "the emoji is replaced by question marks")
         expect(document.encoding, .latin1, "the encoding is kept")
     }
 
     func testCancelWritesNothing() throws {
         let (document, url) = try latin1Tab()
-        answer(.cancel, editing: false)
+        answer(.cancel)
         let saved = app.save(document)
         try need(asked == 1, "the question was asked \(asked) times")
         expect(saved, false, "the save reports that it did not save")
