@@ -5,44 +5,47 @@ track: T1
 intent: ./intent.md
 linear: APPS-117
 ---
-# Plan: a reload replaces the text if it differs when the reload is applied
+# Plan: a reload does not mark a tab as saved while it holds text that is not in the file
+
+This is the plan as built after Codex round 4 on PR 49. What was planned and tried before is under
+Deviations.
 
 ## Files that change
-- `NoteClarity/App/AppState.swift`, `handleExternalChange`, in the branch that applies Reload. The
-  first comparison, `textChanged`, is still what the question is asked with.
-  - If `textChanged` is true, the text is replaced as before this change.
-  - Otherwise the file's text is compared with `document.currentText` again, by UTF-8 bytes. If they
-    differ, the file's text is put back with the editor's undoable replacement. If the text then
-    still differs, it is replaced as in the first case. The tab's marks (bookmarks and changed
-    lines) are set to what they were before the question.
-- `NoteClarityTests/EditDuringReloadQuestionTests.swift`: new, eleven tests; six are in `check-red.sh`. Each makes the tab unsaved
+- `NoteClarity/App/AppState.swift`, `handleExternalChange`, in the branch that applies Reload: one
+  line. `document.isDirty = false` becomes: unsaved if `textChanged` is false and the file's text
+  differs from `document.currentText` by UTF-8 bytes. Against `de1c01a` the file differs in that
+  line and its comment only.
+- `NoteClarityTests/EditDuringReloadQuestionTests.swift`: new, nine tests. Each makes the tab unsaved
   first, so that the question is asked, and answers it through `askReload`.
   - Fail before the fix, each with an edit made inside the question and the answer Reload: the file
     was rewritten with other line endings and the same text; the file was rewritten in another
     encoding with the same text; the Reload command with other line endings and the same text. Each
-    checks that the tab's text is the file's text and that the tab counts as saved.
+    checks that the tab counts as unsaved, keeps the later text, and has the file's line endings or
+    encoding.
   - Controls, pass before and after: Reload without an edit takes the file's line endings and the
     tab counts as saved; Keep Mine after an edit keeps the edit and the tab counts as unsaved; Reload
     after an edit, when the file's text differed from the start, shows the file's text.
-- `docs/changes/2027-01-01-apps-117-edit-during-reload-question/check-red.sh`: runs the six tests
+  - Three more, not in `check-red.sh`: an edit that only decomposes a character leaves the tab
+    unsaved; closing the tab after such a reload asks; and, for R2, a reload whose text differed from
+    the start clears the marks of unsaved lines even if an edit made the text equal to the file.
+- `docs/changes/2027-01-01-apps-117-edit-during-reload-question/check-red.sh`: runs six of the tests
   against `de1c01a`.
-- `docs/reviews/2026-12-22-adversarial-review.md`: mark P2-37, and add P2-39 for the case this
-  change leaves: an edit made while the reload question is open is discarded by Reload without
-  having been named in the question.
+- `docs/reviews/2026-12-22-adversarial-review.md`: mark P2-37, and add P2-39 and P2-40, which were
+  found on the way and are not fixed here.
 
 ## Order of work
 1. The tests and `check-red.sh`, as their own commit. → verify: `check-red.sh` (three fail on
    behaviour, three controls pass, against `de1c01a`)
 2. The fix. → verify: the class, then the full suite
-3. The documents, and a Linear issue for P2-39. → verify: the text check in evals.md
+3. The documents, and Linear issues for P2-39 and P2-40. → verify: the text check in evals.md
 4. Pull request, forge gate, Codex (budget 8 rounds).
 
 ## Risks
-- An edit a plugin makes in `document.opened` or while the question is open is discarded by Reload.
-  Before, when the texts were the same at the first comparison, it stayed in the tab, marked as
-  saved. The question says
-  that unsaved changes will be discarded only if the tab was unsaved when the question was built.
-- The comparison can read the whole text once more, each time a reload is applied.
+- After the answer Reload, the tab can hold text that is not in the file, with the file's encoding
+  and line endings, and count as unsaved. The question may have said that unsaved changes will be
+  discarded.
+- The comparison can read the whole text once more, when a reload is applied and the texts were the
+  same at the first comparison.
 
 ## Agent pattern
 none
@@ -55,12 +58,10 @@ none
 - P5: Codex passes the full pull request.
 
 ## Options not taken
-- **Keep the edit and leave the tab unsaved.** The tab would have the file's encoding and line
-  endings and other text after the user chose Reload, and the question may have said that unsaved
-  changes will be discarded.
+- **Put the file's text back.** Built twice and given up after four review rounds; see Deviations.
 - **Stop the reload if the text changed after the question was built,** as APPS-116 does for a save.
   The outside change would stay unanswered and could be asked about again while the file and the
-  tab still differ, and a plugin that keeps editing could keep the question coming back. It is the answer to P2-39 if James wants one.
+  tab still differ.
 - **Ask again.** Same objection.
 
 ## Deviations
@@ -101,3 +102,16 @@ From Codex round 3 on PR 49, a change of design:
   as R2.
 - What round 3 found about Markdown Preview and word completion holds for every reload that
   replaces the text, before this change too. It is P2-40 in the findings list (APPS-120).
+
+From Codex round 4 on PR 49, a second change of design, decided by James ("Keep the edit"):
+- **Round 4 found five more P2s**, four of them in what the undoable replacement does to other
+  state of the editor: bookmarks after Undo, one more `document.changed`, the word cache, and what
+  the plan said about undo.
+- Every way of putting the file's text back touched other state of the editor. So the text is no
+  longer put back. In the case of R1 the tab keeps its text and counts as unsaved. The fix is one
+  line, and the editor is not touched.
+- Everything under rounds 1 to 3 above describes code that is no longer in this change. The tests
+  for marks being put back, for the undo history and for an editor that refuses edits are gone with
+  it. `testReloadClearsTheUnsavedMarksWhenAnEditMadeTheTextEqualToTheFile` stays, for R2.
+- intent.md was rewritten: R1 is the new outcome, R2 as before.
+- The entry for P2-40 in the findings list names the replacement it is about and its two effects.

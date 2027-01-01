@@ -10,9 +10,9 @@ ref=${1:-HEAD}
 repo=$(git rev-parse --show-toplevel)
 tests=NoteClarityTests/$class.swift
 red=(
-    testReloadShowsTheFileWhenOnlyLineEndingsDifferedAndTheTextChangedDuringTheQuestion
-    testReloadShowsTheFileWhenOnlyTheEncodingDifferedAndTheTextChangedDuringTheQuestion
-    testTheReloadCommandShowsTheFileWhenTheTextChangedDuringTheQuestion
+    testReloadLeavesTheTabUnsavedWhenOnlyLineEndingsDifferedAndTheTextChangedDuringTheQuestion
+    testReloadLeavesTheTabUnsavedWhenOnlyTheEncodingDifferedAndTheTextChangedDuringTheQuestion
+    testTheReloadCommandLeavesTheTabUnsavedWhenTheTextChangedDuringTheQuestion
 )
 # Controls: a run where everything fails proves nothing.
 controls=(

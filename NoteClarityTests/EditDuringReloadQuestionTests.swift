@@ -10,6 +10,7 @@ final class EditDuringReloadQuestionTests: XCTestCase {
     /// Set last in setup. nil means setup failed, and teardown has nothing of its own to undo.
     private var folder: URL?
     private var originalAskReload: ((Document, Bool) -> Bool)!
+    private var originalAskSave: ((Document) -> AppState.SaveChoice)!
     /// How often the reload question was asked, and whether it said that the text differs.
     private var asked = 0
     private var saidTextDiffers: Bool?
@@ -34,6 +35,7 @@ final class EditDuringReloadQuestionTests: XCTestCase {
         let created = FileManager.default.temporaryDirectory.appendingPathComponent("nc-reload-question-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: created, withIntermediateDirectories: true)
         originalAskReload = app.askReload
+        originalAskSave = app.askSaveBeforeClosing
         // Resolved, because the app stores resolved paths and /var is a link.
         folder = try FileSaver.target(of: created)
     }
@@ -41,6 +43,7 @@ final class EditDuringReloadQuestionTests: XCTestCase {
     override func tearDownWithError() throws {
         guard let folder else { return }
         app.askReload = originalAskReload
+        app.askSaveBeforeClosing = originalAskSave
         for document in ownTabs {
             document.isDirty = false
             app.requestClose(document)
@@ -93,19 +96,16 @@ final class EditDuringReloadQuestionTests: XCTestCase {
         return (document, url)
     }
 
-    /// Answers the question, after changing the text to `text` when one is given. With
-    /// `locking`, the editor then refuses edits, as a read-only text view does.
-    private func answer(reload: Bool, editingTo text: String? = nil, locking: Bool = false) {
+    /// Answers the question, after changing the text to `text` when one is given.
+    private func answer(reload: Bool, editingTo text: String? = nil) {
         editedInQuestion = false
         app.askReload = { [unowned self] document, textDiffers in
             asked += 1
             saidTextDiffers = textDiffers
             if let text {
-                let controller = app.controller(for: document)
-                controller.replaceAllUndoable(text)
+                app.controller(for: document).replaceAllUndoable(text)
                 editedInQuestion = document.currentText.utf8.elementsEqual(text.utf8)
                 markedInQuestion = !document.lineMarkers.changedUnsaved.isEmpty
-                if locking { controller.textView.isEditable = false }
             }
             return reload
         }
@@ -128,27 +128,27 @@ final class EditDuringReloadQuestionTests: XCTestCase {
 
     // MARK: P2-37 only the encoding or the line endings differ, and the text changes during the question
 
-    func testReloadShowsTheFileWhenOnlyLineEndingsDifferedAndTheTextChangedDuringTheQuestion() throws {
+    func testReloadLeavesTheTabUnsavedWhenOnlyLineEndingsDifferedAndTheTextChangedDuringTheQuestion() throws {
         let (document, url) = try unsavedTab()
         answer(reload: true, editingTo: later)
         try rewrite(url, with: mineWithCRLF)
         try needAskedOnce(textDiffers: false, withAnEdit: true)
-        expect(text(of: document), Array(mine.utf8), "the tab shows the file's text")
-        expect(document.isDirty, false, "the tab counts as saved")
+        expect(document.isDirty, true, "the tab counts as unsaved")
+        expect(text(of: document), Array(later.utf8), "the tab keeps the later text")
         expect(document.lineEnding, .crlf, "the tab has the file's line endings")
     }
 
-    func testReloadShowsTheFileWhenOnlyTheEncodingDifferedAndTheTextChangedDuringTheQuestion() throws {
+    func testReloadLeavesTheTabUnsavedWhenOnlyTheEncodingDifferedAndTheTextChangedDuringTheQuestion() throws {
         let (document, url) = try unsavedTab()
         answer(reload: true, editingTo: later)
         try rewrite(url, with: FileEncoding.utf16le.encodeExact(mine))
         try needAskedOnce(textDiffers: false, withAnEdit: true)
-        expect(text(of: document), Array(mine.utf8), "the tab shows the file's text")
-        expect(document.isDirty, false, "the tab counts as saved")
+        expect(document.isDirty, true, "the tab counts as unsaved")
+        expect(text(of: document), Array(later.utf8), "the tab keeps the later text")
         expect(document.encoding, .utf16le, "the tab has the file's encoding")
     }
 
-    func testTheReloadCommandShowsTheFileWhenTheTextChangedDuringTheQuestion() throws {
+    func testTheReloadCommandLeavesTheTabUnsavedWhenTheTextChangedDuringTheQuestion() throws {
         let (document, url) = try unsavedTab()
         // Keep Mine for the change itself, so that the Reload command is what reloads.
         answer(reload: false)
@@ -158,77 +158,33 @@ final class EditDuringReloadQuestionTests: XCTestCase {
         answer(reload: true, editingTo: later)
         app.reloadActiveFromDisk()
         try needAskedOnce(textDiffers: false, withAnEdit: true)
-        expect(text(of: document), Array(mine.utf8), "the tab shows the file's text")
-        expect(document.isDirty, false, "the tab counts as saved")
+        expect(document.isDirty, true, "the tab counts as unsaved")
+        expect(text(of: document), Array(later.utf8), "the tab keeps the later text")
         expect(document.lineEnding, .crlf, "the tab has the file's line endings")
     }
 
     /// Not in `check-red.sh`. Swift's `==` calls these two texts equal; their bytes differ.
-    func testReloadShowsTheFileWhenTheChangeOnlyDecomposedACharacter() throws {
+    func testReloadLeavesTheTabUnsavedWhenTheChangeOnlyDecomposedACharacter() throws {
         try need(decomposed == composed && !decomposed.utf8.elementsEqual(composed.utf8), "the two texts are not equal as strings with different bytes")
         let (document, url) = try unsavedTab(holding: composed)
         answer(reload: true, editingTo: decomposed)
         try rewrite(url, with: withCRLF(composed))
         try needAskedOnce(textDiffers: false, withAnEdit: true)
-        expect(text(of: document), Array(composed.utf8), "the tab shows the file's text, byte for byte")
-        expect(document.isDirty, false, "the tab counts as saved")
+        expect(document.isDirty, true, "the tab counts as unsaved")
+        expect(text(of: document), Array(decomposed.utf8), "the tab keeps the later text, byte for byte")
     }
 
-    /// Not in `check-red.sh`. The marks made before the question belong to the text that
-    /// Reload puts back, so they are as they were: the bookmark, and the lines marked as
-    /// changed, which a reload that leaves the text alone does not touch either.
-    func testReloadPutsTheMarksBackWhenOnlyLineEndingsDifferedAndTheTextChangedDuringTheQuestion() throws {
-        let (document, url) = try unsavedTab()
-        document.lineMarkers.bookmarks = [1]
-        let changedBefore = document.lineMarkers.changedUnsaved
-        try need(!changedBefore.isEmpty, "the first edit marked no line as changed")
-        answer(reload: true, editingTo: "one line only")
-        try rewrite(url, with: mineWithCRLF)
-        try needAskedOnce(textDiffers: false, withAnEdit: true)
-        expect(text(of: document), Array(mine.utf8), "the tab shows the file's text")
-        expect(document.isDirty, false, "the tab counts as saved")
-        expect(document.lineMarkers.bookmarks, [1], "the bookmark on the second line is still there")
-        expect(document.lineMarkers.changedUnsaved, changedBefore, "the lines marked as changed are as before the question")
-        expect(document.lineMarkers.changedSaved, [], "no other line is marked")
-    }
-
-    /// Not in `check-red.sh`. The edit is taken back as an edit of its own, which leaves the
-    /// undo history in place. A reload that replaces the whole text clears it.
-    func testReloadKeepsTheUndoHistoryWhenItTakesAnEditBack() throws {
+    /// Not in `check-red.sh`. What the unsaved mark is for: closing the tab asks.
+    func testClosingAfterSuchAReloadAsks() throws {
         let (document, url) = try unsavedTab()
         answer(reload: true, editingTo: later)
         try rewrite(url, with: mineWithCRLF)
         try needAskedOnce(textDiffers: false, withAnEdit: true)
-        try need(text(of: document) == Array(mine.utf8) && !document.isDirty, "Reload did not put the file's text back")
-        let undo = try XCTUnwrap(app.controller(for: document).textView.undoManager, "the editor has no undo manager")
-        expect(undo.canUndo, true, "there is something to undo")
-    }
-
-    /// Not in `check-red.sh`. If the editor refuses the edit, the text is replaced all the same.
-    func testReloadShowsTheFileWhenTheEditorRefusesEdits() throws {
-        let (document, url) = try unsavedTab()
-        let view = app.controller(for: document).textView
-        defer { view.isEditable = true }
-        answer(reload: true, editingTo: later, locking: true)
-        try rewrite(url, with: mineWithCRLF)
-        try needAskedOnce(textDiffers: false, withAnEdit: true)
-        try need(!view.isEditable, "the editor still takes edits")
-        expect(text(of: document), Array(mine.utf8), "the tab shows the file's text")
-        expect(document.isDirty, false, "the tab counts as saved")
-    }
-
-    /// Not in `check-red.sh`: it passes on `de1c01a`. When the file's text differed from the
-    /// start, Reload replaces the text even if an edit during the question made it equal,
-    /// because replacing is what clears the marks of unsaved lines.
-    func testReloadClearsTheUnsavedMarksWhenAnEditMadeTheTextEqualToTheFile() throws {
-        let (document, url) = try unsavedTab()
-        answer(reload: true, editingTo: theirs)
-        try rewrite(url, with: Data(theirs.utf8))
-        try needAskedOnce(textDiffers: true, withAnEdit: true)
-        try need(markedInQuestion, "the edit inside the question left no marks of unsaved lines")
-        expect(text(of: document), Array(theirs.utf8), "the tab shows the file's text")
-        expect(document.isDirty, false, "the tab counts as saved")
-        expect(document.lineMarkers.changedUnsaved.isEmpty, true, "no line is marked as unsaved")
+        var askedToSave = 0
+        app.askSaveBeforeClosing = { _ in askedToSave += 1; return .cancel }
+        app.requestClose(document)
+        expect(askedToSave, 1, "closing asks about the unsaved text")
+        expect(ownTabs.map { text(of: $0) }, [Array(later.utf8)], "the tab stays open with the later text")
     }
 
     // MARK: Controls
@@ -260,5 +216,19 @@ final class EditDuringReloadQuestionTests: XCTestCase {
         try needAskedOnce(textDiffers: true, withAnEdit: true)
         expect(text(of: document), Array(theirs.utf8), "the tab shows the file's text")
         expect(document.isDirty, false, "the tab counts as saved")
+    }
+
+    /// Not in `check-red.sh`: it passes on `de1c01a`. When the file's text differed from the
+    /// start, Reload replaces the text even if an edit during the question made it equal,
+    /// and the replacement clears the marks of unsaved lines.
+    func testReloadClearsTheUnsavedMarksWhenAnEditMadeTheTextEqualToTheFile() throws {
+        let (document, url) = try unsavedTab()
+        answer(reload: true, editingTo: theirs)
+        try rewrite(url, with: Data(theirs.utf8))
+        try needAskedOnce(textDiffers: true, withAnEdit: true)
+        try need(markedInQuestion, "the edit inside the question left no marks of unsaved lines")
+        expect(text(of: document), Array(theirs.utf8), "the tab shows the file's text")
+        expect(document.isDirty, false, "the tab counts as saved")
+        expect(document.lineMarkers.changedUnsaved.isEmpty, true, "no line is marked as unsaved")
     }
 }
