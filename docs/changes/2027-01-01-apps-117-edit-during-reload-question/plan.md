@@ -36,7 +36,8 @@ linear: APPS-117
 
 ## Risks
 - An edit a plugin makes in `document.opened` or while the question is open is discarded by Reload.
-  Before, it stayed in the tab, marked as saved, and was lost at the next close. The question says
+  Before, when the texts were the same at the first comparison, it stayed in the tab, marked as
+  saved. The question says
   that unsaved changes will be discarded only if the tab was unsaved when the question was built.
 - The comparison reads the whole text once more, each time a reload is applied.
 

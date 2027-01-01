@@ -386,12 +386,18 @@ not reproduced, unless an entry says otherwise.
   written**, because the text is taken before the question (`AppState.swift`, `write`). The save now
   stops if the text is not the same after the answer. Shown by tests in PR 48, which answer the
   question in place of the modal window. APPS-116.
-- **P2-37 (APPS-117) A reload that changes only the encoding or line endings can mark a plugin's edit
-  as saved.** Whether the text differs is decided before the question makes the tab active
-  (`AppState.swift`, `handleExternalChange`).
+- **P2-37 (fixed by PR 49) A reload that changes only the encoding or line endings can mark a plugin's edit
+  as saved.** Whether the text differs was decided before the question makes the tab active
+  (`AppState.swift`, `handleExternalChange`). The text is now compared again when Reload is applied,
+  and replaced if it differs. Reproduced with tests in PR 49, which change the text inside the
+  question. APPS-117.
 - **P2-38 (APPS-118) A tab that becomes unsaved during a later quit question is not asked about
   again.** The quit goes through the tabs once (`AppState.swift`, `handleTermination`). The last
   session backup may keep its text as a draft.
+- **P2-39 (APPS-119) An edit made while the reload question is open is discarded by Reload without
+  being named.** The question says that unsaved changes will be discarded only if the tab was
+  unsaved when the question was built (`AppState.swift`, `reloadAlert`). Found while fixing P2-37,
+  not reported by Codex. The tests in PR 49 show the text being replaced.
 
 ## Found in the old checkout, already fixed on `main`
 

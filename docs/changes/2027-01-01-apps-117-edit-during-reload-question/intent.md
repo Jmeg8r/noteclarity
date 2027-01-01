@@ -6,10 +6,14 @@ author: james
 accepted_by: claude
 linear: APPS-117
 source: linear
-build: not-started
+build: done
 risk: medium
 risk_reason: "Decides whether a tab counts as saved after a reload; when wrong, text that is only in the tab is lost when the tab closes."
-touches: []
+touches:
+  - NoteClarity/App/AppState.swift
+  - NoteClarityTests/EditDuringReloadQuestionTests.swift
+  - docs/reviews/2026-12-22-adversarial-review.md
+  - docs/changes/2027-01-01-apps-117-edit-during-reload-question/
 ---
 # Intent: a reload replaces the text if it differs when the reload is applied
 
