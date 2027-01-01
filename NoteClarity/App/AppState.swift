@@ -874,8 +874,8 @@ final class AppState: ObservableObject {
                     controller.setTextProgrammatic(diskText)
                     controller.jump(to: min(caret, controller.utf16Length), length: 0)
                 }
-                // Reloading means matching the on-disk file completely: text,
-                // encoding and line endings move together.
+                // Reload adopts the file's encoding and line endings even when an
+                // intervening edit is kept.
                 if document.id == activeID, findState.scopeRange != nil {
                     // The selection was made in the replaced version.
                     findState.scopeRange = NSRange(location: 0, length: 0)

@@ -402,8 +402,8 @@ not reproduced, unless an entry says otherwise.
   `testReloadShowsTheFileWhenItsTextDifferedFromTheStart` in PR 49 shows the text being replaced.
 - **P2-40 (APPS-120) A reload that replaces the text does not send `document.changed` for it, and
   leaves the cached completion words in place.** The replacement, `setTextProgrammatic` in
-  `EditorController.swift`, suppresses the edit callbacks, and it schedules a rebuild of the word
-  cache without clearing it first; the rebuild returns at once for a text over the size limit.
+  `EditorController.swift`, suppresses the edit callbacks, and when word completion is enabled it
+  schedules a rebuild of the word cache without clearing it first; the rebuild returns at once for a text over the size limit.
   Reported by Codex round 3 on PR 49 for code that PR no longer has; on `main` it concerns a reload
   whose text differed from the start. Read in the code, not reproduced in the running app.
 

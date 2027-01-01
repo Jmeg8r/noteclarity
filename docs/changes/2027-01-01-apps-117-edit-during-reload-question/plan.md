@@ -14,7 +14,7 @@ Deviations.
 - `NoteClarity/App/AppState.swift`, `handleExternalChange`, in the branch that applies Reload: one
   line. `document.isDirty = false` becomes: unsaved if `textChanged` is false and the file's text
   differs from `document.currentText` by UTF-8 bytes. Against `de1c01a` the file differs in that
-  line and its comment only.
+  line and in comments only.
 - `NoteClarityTests/EditDuringReloadQuestionTests.swift`: new, nine tests. Each makes the tab unsaved
   first, so that the question is asked, and answers it through `askReload`.
   - Fail before the fix, each with an edit made inside the question and the answer Reload: the file
@@ -108,10 +108,16 @@ From Codex round 4 on PR 49, a second change of design, decided by James ("Keep 
   state of the editor: bookmarks after Undo, one more `document.changed`, the word cache, and what
   the plan said about undo.
 - Every way of putting the file's text back touched other state of the editor. So the text is no
-  longer put back. In the case of R1 the tab keeps its text and counts as unsaved. The fix is one
-  line, and the editor is not touched.
+  longer put back. In the case of R1 the tab keeps its text, and counts as unsaved if its text
+  differs when Reload is applied. The fix is one line, and the editor is not touched.
 - Everything under rounds 1 to 3 above describes code that is no longer in this change. The tests
   for marks being put back, for the undo history and for an editor that refuses edits are gone with
   it. `testReloadClearsTheUnsavedMarksWhenAnEditMadeTheTextEqualToTheFile` stays, for R2.
 - intent.md was rewritten: R1 is the new outcome, R2 as before.
 - The entry for P2-40 in the findings list names the replacement it is about and its two effects.
+
+From Codex round 5 on PR 49:
+- Two sentences were narrowed: the one above about R1, which lacked "if its text differs", and the
+  entry for P2-40, which now says the rebuild is scheduled when word completion is on.
+- An older comment in the Reload branch said that reloading matches the file completely. It now
+  says what the branch does.
