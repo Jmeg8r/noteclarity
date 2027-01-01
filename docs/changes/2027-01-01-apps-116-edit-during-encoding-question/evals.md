@@ -1,7 +1,7 @@
 ---
 change: 2027-01-01-apps-116-edit-during-encoding-question
-status: draft
-accepted_by:               # accepted by james on 2027-01-01 at 46bf342; reopened the same day for E1
+status: accepted
+accepted_by: james       # 2027-01-01, in conversation ("Accept evals"), first at 46bf342, again after E1 was reworded
 risk: medium
 note: written 2027-01-01 before any code commit; rows map to the plan's Proof lines; E1 runs against the seam commit, which does not exist yet, so its SHA is written in check-red.sh when that commit is made, and the script checks what lies between it and 0c8fc7b; E1 was reopened after Codex round 1 on PR 48, because the three documents of this change also differ from 0c8fc7b; the suite has 287 tests at 0c8fc7b
 ---
