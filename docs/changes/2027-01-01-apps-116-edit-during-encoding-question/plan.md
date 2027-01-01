@@ -16,7 +16,7 @@ linear: APPS-116
     changed, the document's text is compared with the text taken at the start, by UTF-8 bytes. If
     they differ, `write` shows "“NAME” changed while the question was open. Nothing was saved." and
     returns false. It does not touch the unsaved mark: an edit has set it already.
-- `NoteClarityTests/EditDuringEncodingQuestionTests.swift`: new, seven tests.
+- `NoteClarityTests/EditDuringEncodingQuestionTests.swift`: new, eight tests.
   - Fail before the fix: Convert after an edit; Save Lossy after an edit; closing a tab with the
     answer Save, then Convert after an edit. Each checks that the tab is unsaved, the file holds its
     old bytes and the encoding is unchanged. The two direct saves also check that the save reports
@@ -72,8 +72,8 @@ none
 
 ## Deviations
 From Codex round 1 on PR 48:
-- **R1 said the tab stays unsaved.** A reload accepted during the question marks it saved, and the
-  stopped save leaves that alone. R1 now says the save does not mark the tab as saved.
+- **R1 said the tab stays unsaved.** A reload accepted during the question can mark it saved, and
+  a save that the new check stops does not change the mark. R1 now says the save does not mark the tab as saved.
 - **The README sentence covered Cancel, an undone edit and a closed window.** It is narrowed.
 - **E1 said the seam commit differs from `0c8fc7b` only in `AppState.swift`.** The three documents
   of this change differ too. The row was reopened and reworded, and `check-red.sh` checks both steps.
@@ -82,8 +82,13 @@ From Codex round 1 on PR 48:
   lossy bytes themselves, and a seventh test covers the byte comparison.
 
 From Codex round 2 on PR 48:
-- **The excluded reload was described too firmly.** After a reload the save stops only if the text
-  differs; the sentence in intent.md says that now.
+- **The excluded reload was described too firmly.** See round 3.
 - The test helper checks the text it sets by bytes, so the seventh test knows its starting text.
 - Not taken (P3): the tests do not put back the recent-files list or the Find scope, as
   `SavingQuestionTests` does not either. They run on the scratch profile.
+
+From Codex round 3 on PR 48:
+- **The sentence about the excluded reload was still too wide.** Two rounds corrected it and each
+  left a case out. The case is not part of this change, so intent.md now only names it and says
+  nothing about what the app does then.
+- An eighth test, not in `check-red.sh`: Cancel after an edit stops the save without the new message.

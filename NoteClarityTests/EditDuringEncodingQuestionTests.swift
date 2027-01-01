@@ -207,4 +207,16 @@ final class EditDuringEncodingQuestionTests: XCTestCase {
         expect(document.isDirty, true, "the text still counts as unsaved")
         expect(bytes(url), onDisk, "the file is left alone")
     }
+
+    /// Not in `check-red.sh`. Cancel is an answer the user gave, so it needs no second message.
+    func testCancelAfterAChangeStopsWithoutTheMessage() throws {
+        let (document, url) = try latin1Tab()
+        answer(.cancel, editingTo: later)
+        let saved = app.save(document)
+        try needAskedOnceWithAnEdit()
+        expect(saved, false, "the save reports that it did not save")
+        expect(document.isDirty, true, "the text still counts as unsaved")
+        expect(bytes(url), onDisk, "the file is left alone")
+        expect(saidWhy, false, "no message about a changed text is shown")
+    }
 }
