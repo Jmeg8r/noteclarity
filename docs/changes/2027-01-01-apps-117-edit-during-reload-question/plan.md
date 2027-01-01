@@ -1,0 +1,60 @@
+---
+change: 2027-01-01-apps-117-edit-during-reload-question
+status: accepted
+track: T1
+intent: ./intent.md
+linear: APPS-117
+---
+# Plan: a reload replaces the text if it differs when the reload is applied
+
+## Files that change
+- `NoteClarity/App/AppState.swift`, `handleExternalChange`: in the branch that applies Reload, the
+  condition `if textChanged` becomes a new comparison of the file's text with `document.currentText`
+  by UTF-8 bytes. Nothing else in the branch changes. `textChanged` is still what the question is
+  asked with.
+- `NoteClarityTests/EditDuringReloadQuestionTests.swift`: new, six tests. Each makes the tab unsaved
+  first, so that the question is asked, and answers it through `askReload`.
+  - Fail before the fix, each with an edit made inside the question and the answer Reload: the file
+    was rewritten with other line endings and the same text; the file was rewritten in another
+    encoding with the same text; the Reload command with other line endings and the same text. Each
+    checks that the tab's text is the file's text and that the tab counts as saved.
+  - Controls, pass before and after: Reload without an edit takes the file's line endings and the
+    tab counts as saved; Keep Mine after an edit keeps the edit and the tab counts as unsaved; Reload
+    after an edit, when the file's text differed from the start, shows the file's text.
+- `docs/changes/2027-01-01-apps-117-edit-during-reload-question/check-red.sh`: runs the six tests
+  against `de1c01a`.
+- `docs/reviews/2026-12-22-adversarial-review.md`: mark P2-37, and add P2-39 for the case this
+  change leaves: an edit made while the reload question is open is discarded by Reload without
+  having been named in the question.
+
+## Order of work
+1. The tests and `check-red.sh`, as their own commit. → verify: `check-red.sh` (three fail on
+   behaviour, three controls pass, against `de1c01a`)
+2. The fix. → verify: the class, then the full suite
+3. The documents, and a Linear issue for P2-39. → verify: the text check in evals.md
+4. Pull request, forge gate, Codex (budget 8 rounds).
+
+## Risks
+- An edit a plugin makes in `document.opened` or while the question is open is discarded by Reload.
+  Before, it stayed in the tab, marked as saved, and was lost at the next close. The question says
+  that unsaved changes will be discarded only if the tab was unsaved when the question was built.
+- The comparison reads the whole text once more, each time a reload is applied.
+
+## Agent pattern
+none
+
+## Proof
+- P1: the tests that describe the finding fail on `de1c01a`, on behaviour, and the controls pass there.
+- P2: all new tests pass.
+- P3: the full suite passes and is not smaller.
+- P4: the findings list marks P2-37 and lists P2-39.
+- P5: Codex passes the full pull request.
+
+## Options not taken
+- **Keep the edit and leave the tab unsaved.** The tab would have the file's encoding and line
+  endings and other text after the user chose Reload, and the question may have said that unsaved
+  changes will be discarded.
+- **Stop the reload if the text changed after the question was built,** as APPS-116 does for a save.
+  The outside change would stay unanswered and be asked about again, and a plugin that keeps editing
+  would keep the question coming back. It is the answer to P2-39 if James wants one.
+- **Ask again.** Same objection.
