@@ -868,7 +868,10 @@ final class AppState: ObservableObject {
             // again before the text or the binding changes.
             if !reloadsUnasked, refusesForAnotherTab() { return .unresolved }
             if reload {
-                if textChanged {
+                // Compared again, not `textChanged`: asking makes the tab active, which sends
+                // "document.opened", and the question is modal. A plugin can change the text
+                // at either moment, and this branch marks the tab as saved (P2-37).
+                if !diskText.utf8.elementsEqual(document.currentText.utf8) {
                     let controller = controller(for: document)
                     let caret = controller.textView.selectedRange().location
                     controller.setTextProgrammatic(diskText)
