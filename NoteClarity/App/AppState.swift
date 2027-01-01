@@ -591,7 +591,11 @@ final class AppState: ObservableObject {
     func saveActive() { if let d = activeDocument { save(d) } }
     func saveActiveAs() { if let d = activeDocument { saveAs(d) } }
 
-    private enum UnencodableSaveChoice { case convertToUTF8, saveLossy, cancel }
+    enum UnencodableSaveChoice { case convertToUTF8, saveLossy, cancel }
+
+    /// Asks what a save does with characters the encoding cannot hold.
+    /// Replaceable so tests never open a modal.
+    lazy var askUnencodableSave: (Document) -> UnencodableSaveChoice = { [unowned self] in promptUnencodableSave(for: $0) }
 
     private func promptUnencodableSave(for document: Document) -> UnencodableSaveChoice {
         let alert = NSAlert()
@@ -692,7 +696,7 @@ final class AppState: ObservableObject {
             // Exact encoding impossible (e.g. emoji into Latin-1). Never
             // substitute silently (P1-04) — conversion, loss, or cancel is the
             // user's explicit call.
-            switch promptUnencodableSave(for: document) {
+            switch askUnencodableSave(document) {
             case .convertToUTF8:
                 document.encoding = .utf8
                 serialized = ending.textForSave(buffer) { FileEncoding.utf8.encodeExact($0) }
