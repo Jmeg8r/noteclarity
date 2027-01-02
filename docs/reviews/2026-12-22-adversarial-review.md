@@ -386,12 +386,26 @@ not reproduced, unless an entry says otherwise.
   written**, because the text is taken before the question (`AppState.swift`, `write`). The save now
   stops if the text is not the same after the answer. Shown by tests in PR 48, which answer the
   question in place of the modal window. APPS-116.
-- **P2-37 (APPS-117) A reload that changes only the encoding or line endings can mark a plugin's edit
-  as saved.** Whether the text differs is decided before the question makes the tab active
-  (`AppState.swift`, `handleExternalChange`).
+- **P2-37 (fixed by PR 49) A reload that changes only the encoding or line endings can mark a plugin's edit
+  as saved.** Whether the text differs was decided before the question makes the tab active
+  (`AppState.swift`, `handleExternalChange`). When the texts were the same at that comparison, the
+  text is now compared again as Reload is applied, and the tab counts as unsaved if it differs. The
+  text is left in the tab. Reproduced with tests in PR 49, which change the text inside the
+  question. APPS-117.
 - **P2-38 (APPS-118) A tab that becomes unsaved during a later quit question is not asked about
   again.** The quit goes through the tabs once (`AppState.swift`, `handleTermination`). The last
   session backup may keep its text as a draft.
+- **P2-39 (APPS-119) An edit made while the reload question is open is discarded by Reload without
+  being named,** when the file's text differed from the tab's before the question. The question says
+  that unsaved changes will be discarded only if the tab was unsaved when the question was built
+  (`AppState.swift`, `reloadAlert`). Found while fixing P2-37, not reported by Codex.
+  `testReloadShowsTheFileWhenItsTextDifferedFromTheStart` in PR 49 shows the text being replaced.
+- **P2-40 (APPS-120) A reload that replaces the text does not send `document.changed` for it, and
+  leaves the cached completion words in place.** The replacement, `setTextProgrammatic` in
+  `EditorController.swift`, suppresses the edit callbacks, and when word completion is enabled it
+  schedules a rebuild of the word cache without clearing it first; the rebuild returns at once for a text over the size limit.
+  Reported by Codex round 3 on PR 49 for code that PR no longer has; on `main` it concerns a reload
+  whose text differed from the start. Read in the code, not reproduced in the running app.
 
 ## Found in the old checkout, already fixed on `main`
 

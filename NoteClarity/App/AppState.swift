@@ -874,8 +874,8 @@ final class AppState: ObservableObject {
                     controller.setTextProgrammatic(diskText)
                     controller.jump(to: min(caret, controller.utf16Length), length: 0)
                 }
-                // Reloading means matching the on-disk file completely: text,
-                // encoding and line endings move together.
+                // Reload adopts the file's encoding and line endings even when an
+                // intervening edit is kept.
                 if document.id == activeID, findState.scopeRange != nil {
                     // The selection was made in the replaced version.
                     findState.scopeRange = NSRange(location: 0, length: 0)
@@ -883,7 +883,12 @@ final class AppState: ObservableObject {
                 document.encoding = decoded.encoding
                 document.lineEnding = diskEOL
                 document.hasMixedLineEndings = diskMixed
-                document.isDirty = false
+                // When the texts were the same at the comparison above, the text was left
+                // alone just now, and it is compared again: asking makes the tab active, which
+                // sends "document.opened", and the question is modal. A plugin can change the
+                // text at either moment. Such an edit stays in the tab, and the tab then does
+                // not count as saved (P2-37).
+                document.isDirty = !textChanged && !diskText.utf8.elementsEqual(document.currentText.utf8)
                 document.fileState = .onDisk
                 if decoded.hadDecodingErrors {
                     showToast("\(document.displayName) contained bytes invalid in its declared encoding — recovered as \(decoded.encoding.displayName).")
