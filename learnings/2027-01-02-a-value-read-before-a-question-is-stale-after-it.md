@@ -4,8 +4,10 @@
 
 ## Problem
 Two places read the tab's text, asked the user a question, and then acted on what they had read
-before. If a plugin changed the text in between, the tab was marked as saved while it held text that
-was not in the file (P2-36 in `write`, P2-37 in `handleExternalChange`, both in `AppState.swift`).
+before. If a plugin changed the text in between, the tab could be marked as saved while it held text
+that was not in the file (P2-36 in `write`, P2-37 in `handleExternalChange`, both in
+`AppState.swift`). A modal question lets queued plugin work run, and asking about reload also makes
+the tab active and sends `document.opened`.
 
 ## Approach that worked
 1. **Find the read, the question and the use.** In `write` the text was taken before the question
@@ -19,7 +21,8 @@ was not in the file (P2-36 in `write`, P2-37 in `handleExternalChange`, both in 
    (`askUnencodableSave`) in a commit of its own, and `check-red.sh` runs the red tests against that
    commit.
 4. **Save (PR 48):** if the text differs after the answer "Convert to UTF-8" or "Save Lossy", the
-   save stops. Nothing is written, a message in the window says why, and the save reports failure.
+   save stops. Nothing is written, the save reports failure, and a message says why if a main window
+   is open.
 5. **Reload (PR 49):** if the texts were the same before the question and differ as Reload is
    applied, the tab keeps its text and counts as unsaved. One line:
    `document.isDirty = !textChanged && !diskText.utf8.elementsEqual(document.currentText.utf8)`.
@@ -32,8 +35,8 @@ into the tab, and it was built twice:
 |---|---|---|
 | 1 | whole-text replacement, decided by the new comparison alone | a saved tab could keep marks of unsaved lines |
 | 2 | whole-text replacement, decided by the old comparison or the new one | bookmarks set before the question were lost |
-| 3 | the same, with the bookmarks put back | no `document.changed` was sent, so Markdown Preview could show the old text |
-| 4 | an undoable edit | five P2s, among them bookmarks lost after Undo |
+| 3 | the same, restoring bookmarks when the texts were the same before the question | no `document.changed` was sent, so Markdown Preview could show the old text |
+| 4 | an undoable edit, with whole-text replacement as a fallback | five P2s, among them bookmarks lost after Undo |
 
 After round 4 James chose the design of step 5. Rounds 5 and 6 found no defect in that line. They
 failed on sentences.
@@ -47,9 +50,10 @@ Sentences cost rounds in both pull requests:
   detail left in the verdicts on the pull request.
 
 ## What was left out on purpose
-- **Putting the file's text back on Reload.** Every way tried changed other state of the editor.
+- **Putting the file's text back on Reload when the texts were the same before the question.** Every
+  way tried changed other state of the editor.
 - **Writing the new text under the old answer on save.** "Save Lossy" was an answer about the text
-  on screen when the question was asked.
+  the save had taken.
 - **Asking again.** A plugin that keeps changing the text could keep the question coming back.
 
 ## The rule
